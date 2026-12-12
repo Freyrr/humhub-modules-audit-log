@@ -1,0 +1,106 @@
+# AGENTS.md — instructions for AI agents and developers
+
+Read this before touching the code. Then read `docs/DESIGN.md`: it is the
+source of truth for **what the module does and why** — do not duplicate it
+here, do not contradict it without updating it.
+
+## What this is
+
+A HumHub module (id `gdpr-tools`, namespace `humhub\modules\gdprTools`):
+self-service GDPR export of personal data + structured audit log of
+administrative actions. AGPL-3.0-or-later, HumHub >= 1.19.
+
+**Status: 1.0.0 released.** Audit recorder (`services/Audit`)
+wired to every capture point of DESIGN.md, export (`export/`, contributor
+registry, `jobs/BuildExport`, `services/Exports`), purge, administration
+(system administrators only), "Your data" in the account, console,
+translations (it, de). Codeception suites green on MariaDB 11 and MySQL
+8.4 (`tests/bin/run-humhub-tests.sh`, `DB_ENGINE=mysql`).
+
+## Environment facts (Windows machine, use these paths)
+
+- HumHub core source for reference: `C:\scr\humhub\protected\humhub` —
+  always verify events, classes and table structures there before using
+  them; never assume an event exists without checking
+- Yii framework: `C:\scr\humhub-vendor\yiisoft\yii2`
+- The reference implementation for everything: `C:\scr\humhub-modules-community-insights` —
+  sibling module by the same author. Copy its patterns (migrations,
+  services, tests, translations) instead of inventing new ones
+- PHP is on PATH: verify every PHP file with `php -l` after editing
+- **Database target** (official HumHub requirements): **MySQL 8.0+ or
+  MariaDB 10.11+**, InnoDB, utf8mb4 — nothing else. PostgreSQL, SQLite and
+  MyISAM are not supported by HumHub: do not add code paths for them.
+  MySQL-specific SQL (`information_schema`, `DATABASE()`, `CAST(... AS
+  UNSIGNED)`) is fine; still prefer the Yii query builder, and remember the
+  two engines differ (MySQL 8 caches `information_schema` statistics for up
+  to a day — `information_schema_stats_expiry`; MariaDB does not). The
+  database user has only SELECT, INSERT, DELETE, UPDATE, CREATE, ALTER,
+  INDEX, DROP, REFERENCES: no query may need PROCESS, SUPER or similar
+
+## Conventions — follow them exactly
+
+- Every PHP file starts with the license docblock `@license AGPL-3.0-or-later`
+- Language: English everywhere — code, comments, docs, commit messages.
+  The user interface is translated in `messages/` (6 languages in the
+  sibling module; add new keys to all languages)
+- Comments and docblocks are prose that explains **why**, often with the
+  facts verified in the core. No trivial comments, never remove existing
+  ones
+- Table prefix `gdpr_tools_`, created with `humhub\components\Migration`
+  `safe*` methods, no explicit charset/collation options (see the comment
+  in the initial migration — it matters)
+- Semantic honesty is the identity of this project: the module never
+  shows data it cannot back, degrades loudly instead of failing silently,
+  and documents its blind spots in the manual. Every feature must
+  maintain this standard
+
+## The two promises of the audit recorder — never break them
+
+1. **Nothing may break because of the audit**: every entry point catches
+   its own errors into the Yii log. A broken audit table must never take
+   a sign-in or a deletion down with it
+2. **Nothing sensitive is recorded**: no IP addresses, no content of
+   posts, no secret values (mask by name pattern), no old values of
+   settings. If you add a capture point, ask what it copies first
+
+## Non-obvious design decisions — read before "fixing"
+
+- The audit subject has **no foreign keys** on purpose: the row must
+  survive the deletion of the subject
+- `actor_label` survives the user deletion on purpose — documented
+  GDPR exception, do not "anonymize" it
+- Settings are audited **only in web requests outside the queue jobs**
+  (`Audit::isAdministrativeContext()`) — this is what keeps the trail free
+  of the state noise the modules write to themselves; do not remove the
+  context filter. The job context is a depth counter fed by the queue
+  events: the instant driver nests jobs inside the request
+- `User::softDelete()` triggers no update event: the soft deletion is
+  caught on `User::EVENT_BEFORE_SOFT_DELETE`; who asked is recorded at the
+  push of the deletion job (`Queue::EVENT_AFTER_PUSH`)
+- In `tests/config/test.php` the module list stays empty: the run script
+  enables the module once; listing it would enable it again before every
+  test and attach its handlers twice
+- Failed logins are not recorded: no event exists in HumHub 1.19.
+  Documented in DESIGN.md "Alternatives considered" — do not promise the
+  feature without adding the hook design first
+
+## Verification
+
+- `php -l` on every PHP file touched
+- Tests: `bash tests/bin/run-humhub-tests.sh unit|functional [--keep]`,
+  `DB_ENGINE=mysql` for MySQL 8.4 — **run only one suite at a time**,
+  parallel runs share the same database and produce false errors
+- **Every test failing with the same setup error** (a missing table such as
+  `live`, a fixture that cannot load) is the setup, not the code: run again
+  before debugging. The runner waits for the database over TCP, checks the
+  install before running and recreates containers that are incomplete or
+  mount the sibling module (the container names are shared)
+- Update `docs/CHANGELOG.md` with every user-visible change
+
+## What not to do
+
+- Do not write in tables of HumHub core or other modules — ever
+- Do not add features outside the declared scope (no consent management,
+  no automatic erasure in v1 — the scope is a deliberate decision,
+  documented in DESIGN.md)
+- Do not commit without being asked; never commit secrets

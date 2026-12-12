@@ -1,0 +1,37 @@
+{
+    "id": "gdpr-tools",
+    "version": "1.0.0",
+    "name": "GDPR Tools — data export & audit log",
+    "description": "Privacy and accountability for your community. Users download their personal data on their own (profile, posts, comments, likes, files, messages, memberships) as a portable, machine-readable package, as the GDPR requires; other modules can add their data to the export. A structured audit log records the administrative actions: logins, users created, deactivated and deleted, content removed, memberships, settings and modules changed — who did what, when, on whom. Nothing is recorded that the GDPR itself would question: no IP addresses, no content of the posts, no secret values. Configurable retention, export and cleanup of the audit log itself.",
+    "humhub": {
+        "minVersion": "1.19"
+    },
+    "keywords": [
+        "gdpr",
+        "privacy",
+        "compliance",
+        "audit",
+        "audit log",
+        "data export",
+        "data portability",
+        "accountability",
+        "personal data",
+        "security",
+        "administration"
+    ],
+    "screenshots": [
+        "resources/screenshots/audit-log.png",
+        "resources/screenshots/exports.png",
+        "resources/screenshots/your-data.png",
+        "resources/screenshots/settings.png"
+    ],
+    "homepage": "https://github.com/Freyrr/humhub-modules-gdpr-tools",
+    "authors": [
+        {
+            "name": "Tommaso Ferrara",
+            "homepage": "https://github.com/Freyrr",
+            "role": "Developer"
+        }
+    ],
+    "licence": "AGPL-3.0-or-later"
+}

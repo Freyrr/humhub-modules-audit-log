@@ -1,0 +1,628 @@
+<?php
+
+/**
+ * @license AGPL-3.0-or-later
+ */
+
+namespace humhub\modules\gdprTools\services;
+
+use humhub\models\Setting;
+use humhub\modules\content\models\Content;
+use humhub\modules\content\models\ContentContainer;
+use humhub\modules\content\models\ContentContainerSetting;
+use humhub\modules\gdprTools\models\AuditEvent;
+use humhub\modules\gdprTools\Module;
+use humhub\modules\space\models\Membership;
+use humhub\modules\space\models\Space;
+use humhub\modules\user\jobs\DeleteUser;
+use humhub\modules\user\jobs\SoftDeleteUser;
+use humhub\modules\user\models\User;
+use Throwable;
+use Yii;
+use yii\base\Event;
+
+/**
+ * Records the audit trail.
+ *
+ * The handlers of the events (Events.php) translate what happened into
+ * facts and pass them here; this service decides what is worth a row and
+ * writes it. Two promises, in order of importance:
+ *
+ * 1. nothing may ever break because of the audit: every error is caught
+ *    here and written to the Yii log — a broken audit table must not take
+ *    a sign-in, a deletion or a settings page down with it;
+ * 2. nothing sensitive is recorded: no IP addresses, no content of the
+ *    posts, no secret values — the row says who did what, not what the
+ *    content was (see docs/DESIGN.md).
+ */
+class Audit
+{
+    /** Sources of the actions. */
+    public const SOURCE_WEB = 1;
+    public const SOURCE_API = 2;
+    public const SOURCE_CONSOLE = 3;
+    public const SOURCE_QUEUE = 4;
+
+    /**
+     * The names of the settings whose value is never recorded: a key that
+     * sounds like a secret records only that it changed. Matched as
+     * substrings of the lowercased name, so "mailerPassword",
+     * "auth.apiKey" and "oauth_client_secret" are all caught; "key" alone
+     * is on purpose broad — a false positive costs a value in the log, a
+     * false negative costs a secret.
+     */
+    public const SECRET_PATTERNS = ['password', 'passwd', 'secret', 'token', 'key', 'private', 'credential', 'salt', 'hash'];
+
+    /** Longest value of a setting copied into a row. */
+    public const VALUE_MAX = 200;
+
+    /**
+     * The modules whose settings are the state of the module itself, never
+     * an administrative choice, even in a web request: recording them would
+     * be the noise of docs/DESIGN.md. The state of gdpr-tools is listed so
+     * that the module never audits its own bookkeeping.
+     */
+    public const STATE_SETTINGS = [
+        'gdpr-tools' => ['lastPurgeAt'],
+        'base' => ['cronLastRun', 'cronLastHourlyRun', 'cronLastDailyRun', 'lastVersionNotify'],
+        // Group::getAdminGroupId() stores the id it looked up, on the first
+        // read: a cache, written in whatever request asks first.
+        'user' => ['group.adminGroupId'],
+    ];
+
+    /**
+     * Prefixes of settings that are caches of the core, written lazily by
+     * whatever request needs them first: ThemeVariables::SETTING_PREFIX
+     * stores the variables of the theme (tens of rows at the first page
+     * after an install or a theme change — derived values, the choice
+     * itself is the theme setting), the tour remembers its auto-start.
+     */
+    public const STATE_SETTING_PREFIXES = [
+        'base' => ['theme.var.'],
+        'tour' => ['autoStartTour.'],
+    ];
+
+    /** The user attributes whose change is an administrative fact. */
+    private const USER_ATTRIBUTES = ['status', 'username', 'email', 'visibility'];
+
+    /**
+     * Depth of the queue jobs running now: their actions have no hand
+     * behind them. A counter, not a flag: with the instant driver a job
+     * that pushes another one runs it nested, and the end of the inner job
+     * must not end the outer one.
+     */
+    private static int $jobDepth = 0;
+
+    /**
+     * Writes one row. Every entry point of the module ends here.
+     *
+     * @param object|null $subject the thing the action was performed on
+     */
+    public static function record(string $category, string $action, $subject = null, array $details = []): void
+    {
+        try {
+            if (!self::isEnabled()) {
+                return;
+            }
+            [$type, $id, $label] = self::describe($subject);
+            [$actorId, $actorLabel] = self::actor();
+            $row = new AuditEvent();
+            $row->created_at = date('Y-m-d H:i:s');
+            $row->category = mb_substr($category, 0, 32);
+            $row->action = mb_substr($action, 0, 64);
+            $row->actor_user_id = $actorId;
+            $row->actor_label = mb_substr($actorLabel, 0, 255);
+            $row->source = self::source();
+            $row->subject_type = mb_substr($type, 0, 64);
+            $row->subject_id = mb_substr($id, 0, 64);
+            $row->subject_label = mb_substr($label, 0, 255);
+            $row->details = $details === [] ? null : json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
+            if (!$row->save(false)) {
+                Yii::error('Audit row not saved: ' . $category . '.' . $action, 'gdpr-tools');
+            }
+        } catch (Throwable $e) {
+            Yii::error('Audit failed (' . $category . '.' . $action . '): ' . $e->getMessage(), 'gdpr-tools');
+        }
+    }
+
+    // --- Semantic entry points, one per family of events. ---
+
+    public static function userCreated($user): void
+    {
+        if ($user instanceof User) {
+            self::record('user', 'created', $user, ['status' => (int)$user->status]);
+        }
+    }
+
+    /**
+     * Status changes (approved, deactivated, enabled again), and the
+     * changes of username, email and visibility. The yii AfterSaveEvent
+     * carries the OLD values in changedAttributes: they are read only to
+     * know what changed and, for the status, to state the transition —
+     * the status is the fact ("need approval → enabled"); the old username
+     * or mail address is never copied.
+     */
+    public static function userUpdated($user, array $changed): void
+    {
+        if (!$user instanceof User) {
+            return;
+        }
+        $changed = array_intersect_key($changed, array_flip(self::USER_ATTRIBUTES));
+        if ($changed === []) {
+            return;
+        }
+        $details = [];
+        foreach (array_keys($changed) as $attribute) {
+            $old = $changed[$attribute];
+            $new = $user->getAttribute($attribute);
+            if ((string)$old === (string)$new) {
+                continue;
+            }
+            $details[$attribute] = $attribute === 'status'
+                ? ['from' => self::userStatus((int)$old), 'to' => self::userStatus((int)$new)]
+                : 'changed';
+        }
+        if ($details === []) {
+            return;
+        }
+        $action = 'updated';
+        if (isset($details['status'])) {
+            $action = match ((int)$user->status) {
+                User::STATUS_ENABLED => (int)$changed['status'] === User::STATUS_NEED_APPROVAL ? 'approved' : 'enabled',
+                User::STATUS_DEACTIVATED => 'deactivated',
+                User::STATUS_SOFT_DELETED => 'soft_deleted',
+                default => 'status_changed',
+            };
+        }
+        self::record('user', $action, $user, $details);
+    }
+
+    /**
+     * User::softDelete() writes the new status with updateAttributes(),
+     * which triggers no update event (verified in the core): the soft
+     * deletion is caught on User::EVENT_BEFORE_SOFT_DELETE instead. It
+     * runs in a queue job, so the row has no actor; the administrator
+     * who asked is in the "deletion_requested" row recorded at push time.
+     */
+    public static function userSoftDeleted($user): void
+    {
+        if ($user instanceof User) {
+            self::record('user', 'soft_deleted', $user);
+        }
+    }
+
+    public static function userDeleted($user): void
+    {
+        if ($user instanceof User) {
+            self::record('user', 'deleted', $user);
+        }
+    }
+
+    /**
+     * The deletion of a user is a queue job pushed by the administration
+     * (UserDeleteForm::performDelete()): the job runs without the
+     * administrator, so the hand behind the deletion is recorded here, at
+     * push time, in the request of the administrator.
+     */
+    public static function jobPushed($job): void
+    {
+        if (!$job instanceof SoftDeleteUser && !$job instanceof DeleteUser) {
+            return;
+        }
+        $user = User::findOne(['id' => (int)$job->user_id]);
+        self::record('user', 'deletion_requested', $user ?? ['user', (string)$job->user_id, ''], [
+            'contributions' => $job instanceof DeleteUser ? 'deleted' : 'kept',
+        ]);
+    }
+
+    /**
+     * Soft deleted and restored; the other transitions (draft, scheduled,
+     * published) are the editorial life of the content, not an
+     * administrative fact.
+     */
+    public static function contentStateChanged($content, $previousState = null): void
+    {
+        if (!$content instanceof Content) {
+            return;
+        }
+        $state = (int)$content->state;
+        if ($state === Content::STATE_DELETED) {
+            $action = 'soft_deleted';
+        } elseif ((int)$previousState === Content::STATE_DELETED) {
+            $action = 'restored';
+        } else {
+            return;
+        }
+        self::record('content', $action, $content, self::contentFacts($content));
+    }
+
+    public static function contentHardDeleted($content): void
+    {
+        if ($content instanceof Content) {
+            self::record('content', 'deleted', $content, self::contentFacts($content));
+        }
+    }
+
+    public static function spaceCreated($space): void
+    {
+        if ($space instanceof Space) {
+            self::record('space', 'created', $space, ['visibility' => (int)$space->visibility]);
+        }
+    }
+
+    /**
+     * Archived and unarchived, renamed, visibility and join policy: the
+     * facts that change who sees what. The description, the colour and
+     * the like are not administrative facts.
+     */
+    public static function spaceUpdated($space, array $changed): void
+    {
+        if (!$space instanceof Space) {
+            return;
+        }
+        $details = [];
+        foreach (['status', 'visibility', 'join_policy', 'name'] as $attribute) {
+            if (!array_key_exists($attribute, $changed) || (string)$changed[$attribute] === (string)$space->getAttribute($attribute)) {
+                continue;
+            }
+            $details[$attribute] = $attribute === 'name'
+                ? ['from' => (string)$changed['name'], 'to' => (string)$space->name]
+                : ['from' => (int)$changed[$attribute], 'to' => (int)$space->getAttribute($attribute)];
+        }
+        if ($details === []) {
+            return;
+        }
+        $action = 'updated';
+        if (isset($details['status'])) {
+            $action = match ((int)$space->status) {
+                Space::STATUS_ARCHIVED => 'archived',
+                Space::STATUS_ENABLED => 'unarchived',
+                default => 'updated',
+            };
+        }
+        self::record('space', $action, $space, $details);
+    }
+
+    public static function spaceDeleted($space): void
+    {
+        if ($space instanceof Space) {
+            self::record('space', 'deleted', $space);
+        }
+    }
+
+    public static function membershipAdded($membership): void
+    {
+        if ($membership instanceof Membership) {
+            self::record('membership', self::membershipAction((int)$membership->status), self::membershipSubject($membership), [
+                'user' => self::userLabel((int)$membership->user_id),
+                'role' => (string)$membership->group_id,
+            ]);
+        }
+    }
+
+    /**
+     * Roles and the acceptance of an invitation or an application.
+     */
+    public static function membershipUpdated($membership, array $changed): void
+    {
+        if (!$membership instanceof Membership) {
+            return;
+        }
+        $details = ['user' => self::userLabel((int)$membership->user_id)];
+        $action = null;
+        if (array_key_exists('group_id', $changed) && (string)$changed['group_id'] !== (string)$membership->group_id) {
+            $details['role'] = ['from' => (string)$changed['group_id'], 'to' => (string)$membership->group_id];
+            $action = 'role_changed';
+        }
+        if (array_key_exists('status', $changed) && (int)$changed['status'] !== (int)$membership->status
+            && (int)$membership->status === Membership::STATUS_MEMBER) {
+            $action = 'joined';
+        }
+        if ($action !== null) {
+            self::record('membership', $action, self::membershipSubject($membership), $details);
+        }
+    }
+
+    public static function membershipRemoved($membership): void
+    {
+        if ($membership instanceof Membership) {
+            self::record('membership', 'removed', self::membershipSubject($membership), [
+                'user' => self::userLabel((int)$membership->user_id),
+            ]);
+        }
+    }
+
+    /**
+     * A setting written in a web request (the caller filters the context).
+     *
+     * Three filters, all from docs/DESIGN.md:
+     * - the bookkeeping of the modules (STATE_SETTINGS) is never recorded;
+     * - a setting of the account of the actor itself is self-service, not
+     *   an administrative action: it is none of the audit log's business;
+     * - the value is copied only when it is not a secret, truncated; the
+     *   old value never (it would double the exposure for no benefit).
+     */
+    public static function settingWritten($setting, array $changed): void
+    {
+        if (!self::isAuditedSetting($setting)) {
+            return;
+        }
+        // An update that did not change the value is no fact.
+        if ($changed !== [] && !array_key_exists('value', $changed)) {
+            return;
+        }
+        if (array_key_exists('value', $changed) && (string)$changed['value'] === (string)$setting->value) {
+            return;
+        }
+        self::record('settings', 'changed', self::settingSubject($setting), [
+            'value' => self::settingValue((string)$setting->name, $setting->value),
+        ]);
+    }
+
+    public static function settingDeleted($setting): void
+    {
+        if (self::isAuditedSetting($setting)) {
+            self::record('settings', 'deleted', self::settingSubject($setting));
+        }
+    }
+
+    public static function moduleChanged(string $action, $event): void
+    {
+        $moduleId = $event instanceof Event && property_exists($event, 'moduleId') ? (string)$event->moduleId : '';
+        if ($moduleId === '' || $moduleId === 'gdpr-tools') {
+            // The disabling of this module drops its own tables: there is
+            // nowhere to write the row, and the trail is gone with it.
+            return;
+        }
+        self::record('module', $action, ['module', $moduleId, $moduleId]);
+    }
+
+    // --- Context. ---
+
+    /** Called by the queue events around each job. */
+    public static function setInJob(bool $inJob): void
+    {
+        self::$jobDepth = $inJob ? self::$jobDepth + 1 : max(0, self::$jobDepth - 1);
+    }
+
+    public static function inJob(): bool
+    {
+        return self::$jobDepth > 0;
+    }
+
+    /**
+     * The source of the current action: web, api, console or queue.
+     */
+    public static function source(): int
+    {
+        if (self::inJob()) {
+            return self::SOURCE_QUEUE;
+        }
+        if (Yii::$app instanceof \yii\console\Application) {
+            return self::SOURCE_CONSOLE;
+        }
+        if (Yii::$app instanceof \yii\web\Application) {
+            // The path is read defensively: a web application without a
+            // request URI (the unit tests of HumHub, some CLI bootstraps)
+            // throws on pathInfo, and the source must never cost the row.
+            try {
+                $request = Yii::$app->request;
+                if ($request instanceof \yii\web\Request && str_starts_with((string)$request->pathInfo, 'api/')) {
+                    return self::SOURCE_API;
+                }
+            } catch (Throwable) {
+            }
+            return self::SOURCE_WEB;
+        }
+        return self::SOURCE_CONSOLE;
+    }
+
+    /**
+     * Whether a setting may be the hand of an administrator: only in web
+     * requests outside the queue (the instant driver runs the jobs inside
+     * the request).
+     */
+    public static function isAdministrativeContext(): bool
+    {
+        return Yii::$app instanceof \yii\web\Application && !self::inJob();
+    }
+
+    /**
+     * Whether a setting name sounds like a secret.
+     */
+    public static function isSecret(string $name): bool
+    {
+        $name = strtolower($name);
+        foreach (self::SECRET_PATTERNS as $pattern) {
+            if (str_contains($name, $pattern)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The value of a setting as the log keeps it: masked when secret,
+     * truncated otherwise.
+     */
+    public static function settingValue(string $name, $value): string
+    {
+        if (self::isSecret($name)) {
+            return '(secret, not recorded)';
+        }
+        $value = (string)$value;
+
+        return mb_strlen($value) > self::VALUE_MAX ? mb_substr($value, 0, self::VALUE_MAX) . '…' : $value;
+    }
+
+    // --- Helpers. ---
+
+    private static function isEnabled(): bool
+    {
+        /** @var Module|null $module */
+        $module = Yii::$app->getModule('gdpr-tools');
+
+        return $module !== null && (int)$module->settings->get('auditEnabled', 1) === 1;
+    }
+
+    /**
+     * [id, label] of the signed-in user; [null, ''] in the console and in
+     * the queue — the row says "no user" instead of inventing one.
+     */
+    private static function actor(): array
+    {
+        if (self::inJob() || !Yii::$app->has('user') || !(Yii::$app->user instanceof \yii\web\User)) {
+            return [null, ''];
+        }
+        $user = Yii::$app->user->getIdentity(false);
+        if (!$user instanceof User) {
+            return [null, ''];
+        }
+
+        return [(int)$user->id, self::displayName($user)];
+    }
+
+    /**
+     * [type, id, label] of a subject: a model of HumHub, or an explicit
+     * triple for the subjects that are not records (a module, a setting).
+     */
+    private static function describe($subject): array
+    {
+        if ($subject === null) {
+            return ['', '', ''];
+        }
+        if (is_array($subject)) {
+            return [(string)($subject[0] ?? ''), (string)($subject[1] ?? ''), (string)($subject[2] ?? '')];
+        }
+        if ($subject instanceof User) {
+            return ['user', (string)$subject->id, self::displayName($subject)];
+        }
+        if ($subject instanceof Space) {
+            return ['space', (string)$subject->id, (string)$subject->name];
+        }
+        if ($subject instanceof Content) {
+            $short = substr(strrchr('\\' . (string)$subject->object_model, '\\'), 1);
+            // The label is the type and the number, never the text.
+            return ['content', (string)$subject->id, strtolower($short) . ' #' . (int)$subject->object_id];
+        }
+        if (is_object($subject)) {
+            $short = substr(strrchr('\\' . get_class($subject), '\\'), 1);
+            $id = method_exists($subject, 'getPrimaryKey') ? $subject->getPrimaryKey() : '';
+            return [strtolower($short), is_scalar($id) ? (string)$id : '', ''];
+        }
+
+        return ['', (string)$subject, ''];
+    }
+
+    /**
+     * The display name at the time of the action. The username, not the
+     * profile name, would change less, but the name is what an
+     * administrator recognises; both are in the row when they differ.
+     */
+    private static function displayName(User $user): string
+    {
+        $name = trim((string)$user->displayName);
+        $username = (string)$user->username;
+        if ($name === '' || $name === $username) {
+            return $username;
+        }
+
+        return $name . ' (' . $username . ')';
+    }
+
+    private static function userLabel(int $id): string
+    {
+        $user = User::findOne(['id' => $id]);
+
+        return $user === null ? '#' . $id : self::displayName($user);
+    }
+
+    private static function userStatus(int $status): string
+    {
+        return match ($status) {
+            User::STATUS_ENABLED => 'enabled',
+            User::STATUS_NEED_APPROVAL => 'need_approval',
+            User::STATUS_SOFT_DELETED => 'soft_deleted',
+            User::STATUS_DEACTIVATED => 'deactivated',
+            default => (string)$status,
+        };
+    }
+
+    /**
+     * The facts of a content that a row may carry: its type, its author
+     * and its container — never its text.
+     */
+    private static function contentFacts(Content $content): array
+    {
+        $facts = ['author' => self::userLabel((int)$content->created_by)];
+        $container = $content->contentcontainer_id ? ContentContainer::findOne(['id' => $content->contentcontainer_id]) : null;
+        if ($container !== null) {
+            $facts['container'] = strtolower(substr(strrchr('\\' . $container->class, '\\'), 1)) . ' #' . (int)$container->pk;
+        }
+
+        return $facts;
+    }
+
+    private static function membershipAction(int $status): string
+    {
+        return match ($status) {
+            Membership::STATUS_INVITED => 'invited',
+            Membership::STATUS_APPLICANT => 'applied',
+            default => 'added',
+        };
+    }
+
+    private static function membershipSubject(Membership $membership): array
+    {
+        $space = Space::findOne(['id' => $membership->space_id]);
+
+        return ['space', (string)$membership->space_id, $space === null ? '' : (string)$space->name];
+    }
+
+    private static function isAuditedSetting($setting): bool
+    {
+        if (!$setting instanceof Setting && !$setting instanceof ContentContainerSetting) {
+            return false;
+        }
+        $module = (string)$setting->module_id;
+        $name = (string)$setting->name;
+        if (in_array($name, self::STATE_SETTINGS[$module] ?? [], true)) {
+            return false;
+        }
+        foreach (self::STATE_SETTING_PREFIXES[$module] ?? [] as $prefix) {
+            if (str_starts_with($name, $prefix)) {
+                return false;
+            }
+        }
+        // No hand, no accountability: a web request without a signed-in
+        // user cannot be an administrative change — what it writes is a
+        // cache, or the self-service of a registration.
+        if (self::actor()[0] === null) {
+            return false;
+        }
+        if ($setting instanceof ContentContainerSetting) {
+            $container = ContentContainer::findOne(['id' => $setting->contentcontainer_id]);
+            [$actorId] = self::actor();
+            if ($container !== null && $container->class === User::class && $actorId !== null && (int)$container->pk === $actorId) {
+                // The actor's own account: self-service, not administration.
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function settingSubject($setting): array
+    {
+        $name = (string)$setting->module_id . '.' . (string)$setting->name;
+        if ($setting instanceof ContentContainerSetting) {
+            $container = ContentContainer::findOne(['id' => $setting->contentcontainer_id]);
+            $owner = $container === null ? '' : strtolower(substr(strrchr('\\' . $container->class, '\\'), 1)) . ' #' . (int)$container->pk;
+
+            return ['container_setting', mb_substr($name, 0, 64), trim($owner . ' ' . $name)];
+        }
+
+        return ['setting', mb_substr($name, 0, 64), $name];
+    }
+}
