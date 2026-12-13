@@ -10,7 +10,7 @@ A HumHub module (id `gdpr-tools`, namespace `humhub\modules\gdprTools`):
 self-service GDPR export of personal data + structured audit log of
 administrative actions. AGPL-3.0-or-later, HumHub >= 1.19.
 
-**Status: 1.0.0 released.** Audit recorder (`services/Audit`)
+**Status: 1.0.0 submitted to the Marketplace, 1.0.1 in preparation.** Audit recorder (`services/Audit`)
 wired to every capture point of DESIGN.md, export (`export/`, contributor
 registry, `jobs/BuildExport`, `services/Exports`), purge, administration
 (system administrators only), "Your data" in the account, console,
@@ -41,8 +41,8 @@ translations (it, de). Codeception suites green on MariaDB 11 and MySQL
 
 - Every PHP file starts with the license docblock `@license AGPL-3.0-or-later`
 - Language: English everywhere — code, comments, docs, commit messages.
-  The user interface is translated in `messages/` (6 languages in the
-  sibling module; add new keys to all languages)
+  The user interface is translated in `messages/` (it, de); English is the
+  source language and has no file. Add new keys to all languages
 - Comments and docblocks are prose that explains **why**, often with the
   facts verified in the core. No trivial comments, never remove existing
   ones
@@ -80,6 +80,20 @@ translations (it, de). Codeception suites green on MariaDB 11 and MySQL
 - In `tests/config/test.php` the module list stays empty: the run script
   enables the module once; listing it would enable it again before every
   test and attach its handlers twice
+- What goes with a deleted space is marked **after** the deletion
+  (`Audit::spaceDeleted()`): the core removes the memberships before
+  `EVENT_BEFORE_DELETE`, so it cannot be known earlier. Rows are never
+  dropped, only marked with `details.cascade`
+- While an administrator impersonates a user, the actor is the
+  administrator (`Audit::actor()`), with the user in
+  `details.impersonating`
+- Secrets are recognised by the name **and by the value**
+  (`Audit::isSecret()`): `mailerDsn` and `oembedProviders` have innocent
+  names
+- The path of `File::store->get()` is relative to the data mount since
+  HumHub 1.19: see `FilesContributor`
+- `AGENTS.md`, `tests/bin/` and `resources/screenshots/it/` are not in the
+  Marketplace package
 - Failed logins are not recorded: no event exists in HumHub 1.19.
   Documented in DESIGN.md "Alternatives considered" — do not promise the
   feature without adding the hook design first

@@ -20,6 +20,7 @@ use humhub\modules\user\models\User;
 use Throwable;
 use Yii;
 use yii\base\Event;
+use yii\db\Expression;
 
 /**
  * Records the audit trail.
@@ -51,7 +52,10 @@ class Audit
      * is on purpose broad — a false positive costs a value in the log, a
      * false negative costs a secret.
      */
-    public const SECRET_PATTERNS = ['password', 'passwd', 'secret', 'token', 'key', 'private', 'credential', 'salt', 'hash'];
+    public const SECRET_PATTERNS = ['password', 'passwd', 'secret', 'token', 'key', 'private', 'credential', 'salt', 'hash', 'dsn'];
+
+    /** The session key that remembers who impersonates, to see the end of it. */
+    private const SESSION_IMPERSONATOR = 'gdpr-tools.impersonator';
 
     /** Longest value of a setting copied into a row. */
     public const VALUE_MAX = 200;
@@ -94,18 +98,47 @@ class Audit
     private static int $jobDepth = 0;
 
     /**
+     * The value of details.cascade on the rows that are the mechanical
+     * consequence of the deletion of a space (docs/DESIGN.md, "The
+     * cascades of a deletion").
+     */
+    public const CASCADE_SPACE = 'space_deleted';
+
+    /** Rows marked with one query. */
+    private const CASCADE_BATCH = 1000;
+
+    /**
+     * The removals recorded in this request or job, by space: the kind of
+     * removal => ids of the rows. One frame per depth of the queue jobs: a
+     * worker runs many jobs in one process, and the removals of one job
+     * must never be taken for the consequence of a deletion in another.
+     *
+     * @var array<int, array<string, array<string, int[]>>>
+     */
+    private static array $removals = [];
+
+    /**
      * Writes one row. Every entry point of the module ends here.
      *
+     * While an administrator impersonates a user, the hand is the one of the
+     * administrator: they are the actor, and details.impersonating names
+     * the user whose account they were using.
+     *
      * @param object|null $subject the thing the action was performed on
+     * @param User|null $by the actor, when it is not the signed-in user
+     * @return int|null the id of the row, null when nothing was written
      */
-    public static function record(string $category, string $action, $subject = null, array $details = []): void
+    public static function record(string $category, string $action, $subject = null, array $details = [], ?User $by = null): ?int
     {
         try {
             if (!self::isEnabled()) {
-                return;
+                return null;
             }
             [$type, $id, $label] = self::describe($subject);
-            [$actorId, $actorLabel] = self::actor();
+            [$actorId, $actorLabel, $impersonating] = $by === null ? self::actor() : [(int)$by->id, self::displayName($by), ''];
+            if ($impersonating !== '') {
+                $details['impersonating'] = $impersonating;
+            }
             $row = new AuditEvent();
             $row->created_at = date('Y-m-d H:i:s');
             $row->category = mb_substr($category, 0, 32);
@@ -119,9 +152,15 @@ class Audit
             $row->details = $details === [] ? null : json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
             if (!$row->save(false)) {
                 Yii::error('Audit row not saved: ' . $category . '.' . $action, 'gdpr-tools');
+
+                return null;
             }
+
+            return (int)$row->id;
         } catch (Throwable $e) {
             Yii::error('Audit failed (' . $category . '.' . $action . '): ' . $e->getMessage(), 'gdpr-tools');
+
+            return null;
         }
     }
 
@@ -199,6 +238,32 @@ class Audit
     }
 
     /**
+     * The start and the end of an impersonation: the identity of the
+     * session changes, without a sign-in (Impersonation::start(), stop()).
+     *
+     * The core sets its session marker before the switch at the start and
+     * removes it before the switch at the end, so the end cannot be told
+     * from any other switch by the marker: the module remembers the
+     * administrator in a session key of its own.
+     */
+    public static function identitySwitched($webUser, $to): void
+    {
+        $from = $webUser->getIdentity(false);
+        if (!$from instanceof User || !$to instanceof User || (int)$from->id === (int)$to->id || !Yii::$app->has('session')) {
+            // A sign-in and a sign-out pass here too, from and to nobody.
+            return;
+        }
+        $session = Yii::$app->session;
+        if ($webUser->getImpersonation()->isActive()) {
+            $session->set(self::SESSION_IMPERSONATOR, (int)$from->id);
+            self::record('user', 'impersonation_started', $to, [], $from);
+        } elseif ((int)$session->get(self::SESSION_IMPERSONATOR) === (int)$to->id) {
+            $session->remove(self::SESSION_IMPERSONATOR);
+            self::record('user', 'impersonation_ended', $from, [], $to);
+        }
+    }
+
+    /**
      * The deletion of a user is a queue job pushed by the administration
      * (UserDeleteForm::performDelete()): the job runs without the
      * administrator, so the hand behind the deletion is recorded here, at
@@ -233,13 +298,19 @@ class Audit
         } else {
             return;
         }
-        self::record('content', $action, $content, self::contentFacts($content));
+        $facts = self::contentFacts($content);
+        $id = self::record('content', $action, $content, $facts);
+        if ($action === 'soft_deleted') {
+            // What the deletion of a space does to its contents.
+            self::noteRemoval($facts['container'] ?? '', 'contents', $id);
+        }
     }
 
     public static function contentHardDeleted($content): void
     {
         if ($content instanceof Content) {
-            self::record('content', 'deleted', $content, self::contentFacts($content));
+            $facts = self::contentFacts($content);
+            self::noteRemoval($facts['container'] ?? '', 'contents', self::record('content', 'deleted', $content, $facts));
         }
     }
 
@@ -283,11 +354,29 @@ class Audit
         self::record('space', $action, $space, $details);
     }
 
+    /**
+     * The decision is one, the deletion of the space; the memberships and
+     * the contents HumHub removed on the way are its mechanics. Their rows
+     * stay — each is a true fact — but carry details.cascade, and the row
+     * of the space says how many they are.
+     *
+     * They can only be marked now, after the fact: HumHub removes the
+     * memberships in Space::beforeDelete() BEFORE it triggers the event
+     * that announces the deletion, so while they go nothing tells them
+     * from removals decided one by one. A deletion that fails half way
+     * never gets here, and its rows rightly stay unmarked.
+     */
     public static function spaceDeleted($space): void
     {
-        if ($space instanceof Space) {
-            self::record('space', 'deleted', $space);
+        if (!$space instanceof Space) {
+            return;
         }
+        $key = self::containerKey(Space::class, (int)$space->id);
+        $removals = self::$removals[self::$jobDepth][$key] ?? [];
+        unset(self::$removals[self::$jobDepth][$key]);
+
+        self::record('space', 'deleted', $space, array_map('count', $removals));
+        self::markCascade(array_merge(...array_values($removals)), self::CASCADE_SPACE);
     }
 
     public static function membershipAdded($membership): void
@@ -326,9 +415,42 @@ class Audit
     public static function membershipRemoved($membership): void
     {
         if ($membership instanceof Membership) {
-            self::record('membership', 'removed', self::membershipSubject($membership), [
+            $id = self::record('membership', 'removed', self::membershipSubject($membership), [
                 'user' => self::userLabel((int)$membership->user_id),
             ]);
+            self::noteRemoval(self::containerKey(Space::class, (int)$membership->space_id), 'memberships', $id);
+        }
+    }
+
+    /**
+     * Remembers the row of a removal, in case it turns out to be the
+     * consequence of the deletion of its space (spaceDeleted()).
+     */
+    private static function noteRemoval(string $container, string $kind, ?int $id): void
+    {
+        if ($id !== null && str_starts_with($container, 'space #')) {
+            self::$removals[self::$jobDepth][$container][$kind][] = $id;
+        }
+    }
+
+    /**
+     * Adds details.cascade to rows already written. The only change the
+     * module ever makes to a row: it adds a fact, it takes none away. An
+     * error leaves the rows as they were, true but not marked.
+     *
+     * @param int[] $ids
+     */
+    private static function markCascade(array $ids, string $cause): void
+    {
+        try {
+            foreach (array_chunk($ids, self::CASCADE_BATCH) as $chunk) {
+                AuditEvent::updateAll(
+                    ['details' => new Expression("JSON_SET(COALESCE(details, '{}'), '$.cascade', :cause)", [':cause' => $cause])],
+                    ['id' => $chunk],
+                );
+            }
+        } catch (Throwable $e) {
+            Yii::error('Audit cascade not marked (' . $cause . '): ' . $e->getMessage(), 'gdpr-tools');
         }
     }
 
@@ -382,6 +504,10 @@ class Audit
     /** Called by the queue events around each job. */
     public static function setInJob(bool $inJob): void
     {
+        if (!$inJob && self::$jobDepth > 0) {
+            // The job is over: what it removed is no longer a candidate.
+            unset(self::$removals[self::$jobDepth]);
+        }
         self::$jobDepth = $inJob ? self::$jobDepth + 1 : max(0, self::$jobDepth - 1);
     }
 
@@ -428,10 +554,19 @@ class Audit
     }
 
     /**
-     * Whether a setting name sounds like a secret.
+     * Whether a setting is a secret: its name sounds like one, or its value
+     * carries one. An innocent name proves nothing: "oembedProviders" holds
+     * access tokens, a webhook address may hold a password. So an address
+     * with credentials (scheme://user:password@host) and a key that sounds
+     * like a secret inside the value (JSON, query string) count too.
      */
-    public static function isSecret(string $name): bool
+    public static function isSecret(string $name, $value = null): bool
     {
+        $value = str_replace('\\/', '/', (string)$value);
+        if (preg_match('~://[^\s"/?#@]+@|://[^\s"/@]*:[^\s"@]+@~', $value)
+            || preg_match('~(?:' . implode('|', self::SECRET_PATTERNS) . ')[\w-]*["\']?\s*[=:]~i', $value)) {
+            return true;
+        }
         $name = strtolower($name);
         foreach (self::SECRET_PATTERNS as $pattern) {
             if (str_contains($name, $pattern)) {
@@ -448,7 +583,7 @@ class Audit
      */
     public static function settingValue(string $name, $value): string
     {
-        if (self::isSecret($name)) {
+        if (self::isSecret($name, $value)) {
             return '(secret, not recorded)';
         }
         $value = (string)$value;
@@ -467,20 +602,28 @@ class Audit
     }
 
     /**
-     * [id, label] of the signed-in user; [null, ''] in the console and in
-     * the queue — the row says "no user" instead of inventing one.
+     * [id, label, impersonating] of the hand behind the action: the
+     * signed-in user, or the administrator who impersonates them (then the
+     * third element is the label of the user). [null, '', ''] in the console
+     * and in the queue — the row says "no user" instead of inventing one.
      */
     private static function actor(): array
     {
         if (self::inJob() || !Yii::$app->has('user') || !(Yii::$app->user instanceof \yii\web\User)) {
-            return [null, ''];
+            return [null, '', ''];
         }
         $user = Yii::$app->user->getIdentity(false);
         if (!$user instanceof User) {
-            return [null, ''];
+            return [null, '', ''];
+        }
+        $by = Yii::$app->user instanceof \humhub\modules\user\components\User
+            ? Yii::$app->user->getImpersonation()->getImpersonator()
+            : null;
+        if ($by !== null && (int)$by->id !== (int)$user->id) {
+            return [(int)$by->id, self::displayName($by), self::displayName($user)];
         }
 
-        return [(int)$user->id, self::displayName($user)];
+        return [(int)$user->id, self::displayName($user), ''];
     }
 
     /**
@@ -558,10 +701,16 @@ class Audit
         $facts = ['author' => self::userLabel((int)$content->created_by)];
         $container = $content->contentcontainer_id ? ContentContainer::findOne(['id' => $content->contentcontainer_id]) : null;
         if ($container !== null) {
-            $facts['container'] = strtolower(substr(strrchr('\\' . $container->class, '\\'), 1)) . ' #' . (int)$container->pk;
+            $facts['container'] = self::containerKey((string)$container->class, (int)$container->pk);
         }
 
         return $facts;
+    }
+
+    /** A container as the rows name it: "space #12", "user #3". */
+    public static function containerKey(string $class, int $id): string
+    {
+        return strtolower(substr(strrchr('\\' . $class, '\\'), 1)) . ' #' . $id;
     }
 
     private static function membershipAction(int $status): string

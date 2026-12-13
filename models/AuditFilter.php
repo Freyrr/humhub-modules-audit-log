@@ -6,6 +6,8 @@
 
 namespace humhub\modules\gdprTools\models;
 
+use humhub\modules\gdprTools\services\Audit;
+use humhub\modules\space\models\Space;
 use yii\base\Model;
 use yii\db\ActiveQuery;
 
@@ -20,6 +22,10 @@ class AuditFilter extends Model
     public $category;
     public $actor;
     public $subject;
+    /** Show also the rows removed together with a deleted space. */
+    public $cascades;
+    /** Only the rows removed together with this space (its id). */
+    public $withSpace;
 
     public function formName()
     {
@@ -33,12 +39,58 @@ class AuditFilter extends Model
             ['category', 'in', 'range' => array_keys(AuditEvent::categoryLabels())],
             [['actor', 'subject'], 'string', 'max' => 100],
             [['actor', 'subject'], 'trim'],
+            ['cascades', 'boolean'],
+            ['withSpace', 'integer', 'min' => 1],
         ];
     }
 
     /**
-     * The query of the rows, newest first. An invalid filter is dropped,
-     * never applied half: the page says which one.
+     * Whether the rows that are the consequence of the deletion of a space
+     * are left out: the page shows the decision, says how many rows it
+     * does not show, and opens them on request (docs/DESIGN.md, "The
+     * cascades of a deletion").
+     */
+    public function hidesCascades(): bool
+    {
+        return !$this->cascades && !$this->withSpaceId();
+    }
+
+    private function withSpaceId(): int
+    {
+        return $this->hasErrors('withSpace') ? 0 : (int)$this->withSpace;
+    }
+
+    /**
+     * The rows the page leaves out, counted with the same filters.
+     */
+    public function hiddenCount(): int
+    {
+        return $this->hidesCascades() ? (int)$this->query()->andWhere(self::cascadeCondition())->count() : 0;
+    }
+
+    /** The rows of the page: query() without the cascades, unless asked. */
+    public function pageQuery(): ActiveQuery
+    {
+        $query = $this->query();
+
+        return $this->hidesCascades() ? $query->andWhere(['or', ['details' => null], ['not', self::cascadeCondition()]]) : $query;
+    }
+
+    /**
+     * The marked rows. Matched as text and not with the JSON functions: a
+     * damaged value must not make the page fail (MySQL refuses the whole
+     * query). Inside a JSON value the quotes are escaped, so this pattern
+     * only ever matches the key itself.
+     */
+    private static function cascadeCondition(): array
+    {
+        return ['like', 'details', '"cascade":'];
+    }
+
+    /**
+     * The query of the rows, newest first, the cascades included. An
+     * invalid filter is dropped, never applied half: the page says which
+     * one.
      */
     public function query(): ActiveQuery
     {
@@ -60,6 +112,13 @@ class AuditFilter extends Model
             $query->andWhere(['or', ['like', 'subject_label', $this->subject], ['subject_id' => $this->subject]]);
         }
 
+        if ($this->withSpaceId()) {
+            $query->andWhere(self::cascadeCondition())->andWhere(['or',
+                ['subject_type' => 'space', 'subject_id' => (string)$this->withSpaceId()],
+                ['like', 'details', '"' . Audit::containerKey(Space::class, $this->withSpaceId()) . '"'],
+            ]);
+        }
+
         return $query;
     }
 
@@ -69,6 +128,7 @@ class AuditFilter extends Model
         return array_filter([
             'from' => $this->from, 'to' => $this->to, 'category' => $this->category,
             'actor' => $this->actor, 'subject' => $this->subject,
+            'cascades' => $this->cascades ? 1 : null, 'withSpace' => $this->withSpaceId() ?: null,
         ], static fn($v) => $v !== null && $v !== '');
     }
 }

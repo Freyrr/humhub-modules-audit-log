@@ -7,6 +7,7 @@
 namespace gdprTools\unit;
 
 use gdprTools\GdprTestCase;
+use humhub\modules\file\models\File;
 use humhub\modules\gdprTools\models\AuditEvent;
 use humhub\modules\gdprTools\models\Export;
 use humhub\modules\gdprTools\export\Exporter;
@@ -18,6 +19,7 @@ use humhub\modules\post\models\Post;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\models\User;
 use Yii;
+use yii\helpers\FileHelper;
 use ZipArchive;
 
 /**
@@ -49,6 +51,99 @@ class ExportTest extends GdprTestCase
 
         $this->assertCount(1, $this->rows('export', 'requested'));
         $this->assertCount(1, $this->rows('export', 'ready'));
+    }
+
+    public function testAPostWithATitleKeepsItsText(): void
+    {
+        $user = $this->becomeUser('User2');
+        $post = new Post(Space::findOne(['id' => 1]), ['message' => 'the words under the title']);
+        $this->assertTrue($post->save());
+        $post->updateAttributes(['title' => 'A title']);
+        $path = Yii::getAlias('@runtime/gdpr-tools-title.zip');
+        Exporter::build($user, $path);
+
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path) === true);
+        $rows = array_column(json_decode($zip->getFromName('data/content.json'), true), null, 'id');
+        $zip->close();
+        unlink($path);
+        $this->assertSame('A title', $rows[$post->content->id]['title']);
+        $this->assertSame('the words under the title', $rows[$post->content->id]['text']);
+    }
+
+    public function testTheUploadedFilesAreInThePackage(): void
+    {
+        $user = $this->becomeUser('User2');
+        // Two names that differ only at the start: cut to a length, they
+        // must not become the same file of the package.
+        $long = str_repeat('n', 200) . '.txt';
+        $stored = [];
+        foreach (['first', 'second'] as $text) {
+            $file = new File(['file_name' => $long, 'mime_type' => 'text/plain', 'size' => strlen($text)]);
+            $this->assertTrue($file->save(false));
+            $file->store->setContent($text);
+            $stored[$file->id] = $text;
+        }
+        $path = Yii::getAlias('@runtime/gdpr-tools-files.zip');
+        Exporter::build($user, $path);
+
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path) === true);
+        $found = [];
+        foreach (json_decode($zip->getFromName('data/files.json'), true) as $row) {
+            if (isset($stored[$row['id']])) {
+                $this->assertNotNull($row['in_package']);
+                $this->assertStringEndsWith('.txt', $row['in_package']);
+                $found[$row['id']] = $zip->getFromName($row['in_package']);
+            }
+        }
+        $zip->close();
+        unlink($path);
+        $this->assertSame($stored, $found);
+    }
+
+    public function testWhatAKilledJobLeftIsDeleted(): void
+    {
+        $dir = $this->module()->storagePath();
+        FileHelper::createDirectory($dir, 0700);
+        $export = Exports::request(User::findOne(['username' => 'User2']));
+        $export->refresh();
+        // The rows of a section, and the temporary file of ZipArchive.
+        $left = [$dir . '/part-abc', $dir . '/export-1-aa.zip.Xy12ab'];
+        foreach ([...$left, $export->absolutePath(), $dir . '/part-running'] as $file) {
+            touch($file, time() - ($file === $dir . '/part-running' ? 60 : 2 * 86400));
+        }
+        Exports::expire();
+
+        foreach ($left as $file) {
+            $this->assertFileDoesNotExist($file);
+        }
+        $this->assertFileExists($export->absolutePath());
+        $this->assertFileExists($dir . '/part-running', 'A job may be writing it.');
+        unlink($dir . '/part-running');
+    }
+
+    public function testAnAdministratorGetsAnExportOfTheirOwn(): void
+    {
+        $user = User::findOne(['username' => 'User2']);
+        $admin = User::findOne(['username' => 'Admin']);
+        $pending = new Export(['user_id' => $user->id, 'requested_by_user_id' => $user->id, 'created_at' => date('Y-m-d H:i:s'), 'status' => Export::STATUS_RUNNING]);
+        $pending->save(false);
+
+        // The one on its way belongs to the user: the administrator could
+        // neither download it nor hear that it is ready.
+        $export = Exports::request($user, $admin);
+        $this->assertNotSame((int)$pending->id, (int)$export->id);
+        $this->assertTrue(Exports::canDownload($export, $admin));
+    }
+
+    public function testAnAmbiguousNameIsSeen(): void
+    {
+        // A username may look like the e-mail of somebody else.
+        $victim = User::findOne(['username' => 'User2']);
+        $this->assertCount(1, Exports::findUsers($victim->email));
+        User::findOne(['username' => 'User3'])->updateAttributes(['username' => $victim->email]);
+        $this->assertCount(2, Exports::findUsers($victim->email), 'The callers refuse to choose.');
     }
 
     public function testEveryDataFileIsValidJsonAndNoPartIsLeft(): void

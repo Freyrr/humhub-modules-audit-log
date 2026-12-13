@@ -12,6 +12,7 @@ use humhub\modules\gdprTools\Events;
 use humhub\modules\gdprTools\Module;
 use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
+use humhub\modules\user\components\User as HumHubWebUser;
 use humhub\modules\user\models\User;
 use humhub\modules\user\widgets\AccountMenu;
 use yii\base\Controller;
@@ -46,6 +47,13 @@ return [
             'class' => WebUser::class,
             'event' => WebUser::EVENT_AFTER_LOGOUT,
             'callback' => [Events::class, 'onAfterLogout'],
+        ],
+        [
+            // An administrator impersonating a user: no sign-in happens, the
+            // session changes identity.
+            'class' => HumHubWebUser::class,
+            'event' => HumHubWebUser::EVENT_BEFORE_SWITCH_IDENTITY,
+            'callback' => [Events::class, 'onIdentitySwitch'],
         ],
         [
             // Users: created, status changed, deleted (soft and hard).

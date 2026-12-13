@@ -8,7 +8,6 @@ namespace humhub\modules\gdprTools\commands;
 
 use humhub\modules\gdprTools\services\Exports;
 use humhub\modules\gdprTools\services\Purge;
-use humhub\modules\user\models\User;
 use yii\console\Controller;
 use yii\console\ExitCode;
 
@@ -37,7 +36,13 @@ class GdprController extends Controller
      */
     public function actionExport(string $user): int
     {
-        $found = User::find()->where(['username' => $user])->orWhere(['email' => $user])->one();
+        $users = Exports::findUsers($user);
+        if (count($users) > 1) {
+            $this->stderr("More than one user matches: this username is the e-mail of somebody else.\n");
+
+            return ExitCode::DATAERR;
+        }
+        $found = $users[0] ?? null;
         if ($found === null) {
             $this->stderr("No user with this username or e-mail.\n");
 

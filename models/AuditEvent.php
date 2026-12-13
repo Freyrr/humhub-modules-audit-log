@@ -127,6 +127,8 @@ class AuditEvent extends ActiveRecord
             'soft_deleted' => Yii::t('GdprToolsModule.base', 'deleted (recoverable)'),
             'deleted' => Yii::t('GdprToolsModule.base', 'deleted'),
             'deletion_requested' => Yii::t('GdprToolsModule.base', 'deletion requested'),
+            'impersonation_started' => Yii::t('GdprToolsModule.base', 'impersonation started'),
+            'impersonation_ended' => Yii::t('GdprToolsModule.base', 'impersonation ended'),
             'restored' => Yii::t('GdprToolsModule.base', 'restored'),
             'archived' => Yii::t('GdprToolsModule.base', 'archived'),
             'unarchived' => Yii::t('GdprToolsModule.base', 'unarchived'),
@@ -187,6 +189,20 @@ class AuditEvent extends ActiveRecord
         }
 
         return implode('; ', $parts);
+    }
+
+    /**
+     * How many rows were removed together with this space, when this is the
+     * deletion of one: the page folds them under this row.
+     */
+    public function cascadeCount(): int
+    {
+        if ($this->category !== 'space' || $this->action !== 'deleted') {
+            return 0;
+        }
+        $details = $this->getDetailsArray();
+
+        return (int)($details['memberships'] ?? 0) + (int)($details['contents'] ?? 0);
     }
 
     private static function scalar($value): string

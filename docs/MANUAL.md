@@ -50,12 +50,29 @@ download is itself recorded. Some rows have no user behind them: console
 commands and background jobs are marked as such instead of inventing an
 author.
 
+When a space is deleted, its memberships and its contents go with it, one
+by one. The log shows the decision — the deletion of the space, with how
+many memberships and contents went with it — and folds the rest: a line
+above the table says how many rows are not shown and opens them, and *Show
+them* on the row of the space opens only its own. These rows carry
+`cascade: space_deleted` in the details. The CSV always contains all of
+them. The rows written before version 1.0.1 are not marked and are shown
+as before.
+
 **Exports** — the requests of your users and their state: queued, in
 preparation, ready, expired. You can also ask for the export of a user
 yourself — that is how you answer a signed request under article 15/20 of
 the GDPR when the user cannot use the self-service page. You can then
 download it to hand it over; nobody else can, and every download is
 recorded.
+
+### While an administrator impersonates a user
+
+HumHub lets administrators use the platform as another user. The log records
+when this starts and ends, and what is done in between carries the name of
+the administrator, with the user in the details. The personal data of the
+user cannot be exported in this way: use the tab **Data exports**, which
+records who asked.
 
 ### What the log does not record, by design
 

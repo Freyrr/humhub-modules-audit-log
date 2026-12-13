@@ -15,7 +15,6 @@ use humhub\modules\gdprTools\models\Export;
 use humhub\modules\gdprTools\Module;
 use humhub\modules\gdprTools\services\Audit;
 use humhub\modules\gdprTools\services\Exports;
-use humhub\modules\user\models\User;
 use Yii;
 use yii\data\ActiveDataProvider;
 use yii\web\BadRequestHttpException;
@@ -46,7 +45,7 @@ class AdminController extends Controller
         $filter = new AuditFilter();
         $filter->load(Yii::$app->request->get());
         $provider = new ActiveDataProvider([
-            'query' => $filter->query(),
+            'query' => $filter->pageQuery(),
             'pagination' => ['pageSize' => 50],
             'sort' => false,
         ]);
@@ -54,13 +53,15 @@ class AdminController extends Controller
         return $this->page('audit', [
             'filter' => $filter,
             'provider' => $provider,
+            'hidden' => $filter->hiddenCount(),
             'enabled' => (int)$this->module->settings->get('auditEnabled', 1) === 1,
         ]);
     }
 
     /**
      * The filtered rows as CSV. The download is itself recorded: the log
-     * is personal data, and taking it out is a disclosure.
+     * is personal data, and taking it out is a disclosure. Always complete:
+     * the rows the page folds under the deletion of a space are in it.
      */
     public function actionCsv()
     {
@@ -111,8 +112,11 @@ class AdminController extends Controller
             throw new BadRequestHttpException('POST required.');
         }
         $who = trim((string)Yii::$app->request->post('user', ''));
-        $user = $who === '' ? null : User::find()->where(['username' => $who])->orWhere(['email' => $who])->one();
-        if ($user === null) {
+        $found = Exports::findUsers($who);
+        $user = $found[0] ?? null;
+        if (count($found) > 1) {
+            $this->view->error(Yii::t('GdprToolsModule.base', 'More than one user matches: this username is the e-mail of somebody else. Use the other one of the two.'));
+        } elseif ($user === null) {
             $this->view->error(Yii::t('GdprToolsModule.base', 'No user with this username or e-mail.'));
         } elseif ((int)$this->module->settings->get('exportEnabled', 1) !== 1) {
             $this->view->error(Yii::t('GdprToolsModule.base', 'The export is switched off in the settings.'));

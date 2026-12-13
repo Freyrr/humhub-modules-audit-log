@@ -1,8 +1,8 @@
 {
     "id": "gdpr-tools",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "name": "GDPR Tools — data export & audit log",
-    "description": "Privacy and accountability for your community. Users download their personal data on their own (profile, posts, comments, likes, files, messages, memberships) as a portable, machine-readable package, as the GDPR requires; other modules can add their data to the export. A structured audit log records the administrative actions: logins, users created, deactivated and deleted, content removed, memberships, settings and modules changed — who did what, when, on whom. Nothing is recorded that the GDPR itself would question: no IP addresses, no content of the posts, no secret values. Configurable retention, export and cleanup of the audit log itself.",
+    "description": "Keeps an audit log of the administrative actions in your community: who did what, when and on whom, with filters, CSV download and a retention you choose. Your users can also download their personal data as a ZIP, on their own or through an administrator. The log never records IP addresses, the content of posts or secret values.",
     "humhub": {
         "minVersion": "1.19"
     },

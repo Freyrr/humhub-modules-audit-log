@@ -6,6 +6,7 @@
 
 namespace humhub\modules\gdprTools\export\contributors;
 
+use humhub\components\fs\LocalMountConfig;
 use humhub\modules\file\models\File;
 use humhub\modules\gdprTools\export\PackageWriter;
 use humhub\modules\user\models\User;
@@ -16,6 +17,10 @@ use Yii;
  * The files the user uploaded: the list in JSON and the files themselves
  * in files/, named by id so that two uploads with the same name never
  * overwrite each other.
+ *
+ * Since HumHub 1.19 the store of a file answers with a path relative to
+ * its file system, which may not be a local disk. On a local one the ZIP
+ * reads the file where it is; from any other it is copied first.
  */
 class FilesContributor extends BaseContributor
 {
@@ -32,13 +37,20 @@ class FilesContributor extends BaseContributor
     public function collect(User $user, PackageWriter $writer): void
     {
         $missing = 0;
+        $mount = Yii::$app->fs->getDataMountConfig();
+        $root = $mount instanceof LocalMountConfig ? Yii::getAlias($mount->path) : null;
         $query = File::find()->where(['created_by' => $user->id])->orderBy(['id' => SORT_ASC]);
         $writer->begin('files');
         foreach ($query->each(self::BATCH) as $file) {
             /** @var File $file */
             $path = null;
             try {
-                $path = $writer->file($file->store->get(), $file->id . '-' . $file->file_name);
+                $name = $file->id . '-' . $file->file_name;
+                if ($root !== null) {
+                    $path = $writer->file($root . '/' . $file->store->get(), $name);
+                } elseif ($file->store->has()) {
+                    $path = $writer->stream($file->store->getContentStream(), $name);
+                }
             } catch (Throwable $e) {
                 Yii::warning('Export: file ' . $file->id . ' unreadable: ' . $e->getMessage(), 'gdpr-tools');
             }

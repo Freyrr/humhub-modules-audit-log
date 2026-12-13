@@ -14,6 +14,7 @@ use yii\widgets\LinkPager;
 /* @var $this View */
 /* @var $filter AuditFilter */
 /* @var $provider ActiveDataProvider */
+/* @var $hidden int rows removed with a deleted space, not shown */
 /* @var $enabled bool */
 
 $formatter = Yii::$app->formatter;
@@ -51,9 +52,26 @@ $categories = AuditEvent::categoryLabels();
     <?= Html::submitButton(Yii::t('GdprToolsModule.base', 'Filter'), ['class' => 'btn btn-primary btn-sm']) ?>
     <?= Html::a(Yii::t('GdprToolsModule.base', 'CSV'), ['csv'] + $filter->params(), ['class' => 'btn btn-light btn-sm', 'id' => 'gdpr-tools-audit-csv', 'data-pjax' => '0']) ?>
 </div>
+<?php if ($filter->cascades): ?>
+    <?= Html::hiddenInput('cascades', 1) ?>
+<?php endif; ?>
 <?= Html::endForm() ?>
 <?php if ($filter->hasErrors()): ?>
     <div class="alert alert-warning"><?= Yii::t('GdprToolsModule.base', 'Some filters are not valid and were ignored.') ?></div>
+<?php endif; ?>
+
+<?php if ($hidden > 0): ?>
+    <p class="small text-body-secondary" id="gdpr-tools-audit-hidden">
+        <?= Yii::t('GdprToolsModule.base', '{n,plural,=1{One row} other{# rows}} removed together with a deleted space not shown: the decision was the deletion of the space.', ['n' => $hidden]) ?>
+        <?= Html::a(Yii::t('GdprToolsModule.base', 'Show them'), ['index', 'cascades' => 1] + $filter->params()) ?>
+    </p>
+<?php elseif ($filter->cascades || $filter->withSpace): ?>
+    <p class="small text-body-secondary">
+        <?= $filter->withSpace && !$filter->hasErrors('withSpace')
+            ? Yii::t('GdprToolsModule.base', 'Only what was removed together with the space #{id}.', ['id' => (int)$filter->withSpace])
+            : Yii::t('GdprToolsModule.base', 'With the rows removed together with a deleted space.') ?>
+        <?= Html::a(Yii::t('GdprToolsModule.base', 'Back to the decisions only'), ['index'] + array_diff_key($filter->params(), ['cascades' => 1, 'withSpace' => 1])) ?>
+    </p>
 <?php endif; ?>
 
 <div class="table-responsive">
@@ -81,7 +99,12 @@ $categories = AuditEvent::categoryLabels();
                     <span class="text-body-secondary small">(<?= Html::encode(AuditEvent::sourceLabel((int)$event->source)) ?>)</span>
                 </td>
                 <td><?= Html::encode(trim($event->subjectTypeLabel() . ' ' . ($event->subject_label !== '' ? $event->subject_label : $event->subject_id))) ?></td>
-                <td class="small"><?= Html::encode($event->detailsText()) ?></td>
+                <td class="small">
+                    <?= Html::encode($event->detailsText()) ?>
+                    <?php if ($event->cascadeCount() > 0): ?>
+                        <?= Html::a(Yii::t('GdprToolsModule.base', 'Show them'), ['index', 'withSpace' => $event->subject_id]) ?>
+                    <?php endif; ?>
+                </td>
             </tr>
         <?php endforeach; ?>
         <?php if ($provider->getCount() === 0): ?>

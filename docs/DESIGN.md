@@ -46,6 +46,7 @@ The events the audit log listens to, all verified in the core:
 |---|---|
 | Sign-in, sign-out | `yii\web\User::EVENT_AFTER_LOGIN / EVENT_AFTER_LOGOUT` |
 | Failed sign-ins | **no event exists in 1.19** — see "Alternatives considered" |
+| Impersonation | `humhub\modules\user\components\User::EVENT_BEFORE_SWITCH_IDENTITY`: no sign-in happens. While it lasts the actor is the administrator, and the details name the user |
 | Users | lifecycle events of the `User` ActiveRecord: created, updated (status, approval), deleted; `User::EVENT_BEFORE_SOFT_DELETE` for the soft deletion — `softDelete()` writes the status with `updateAttributes()`, which triggers no update event |
 | Who asked for a deletion | `Queue::EVENT_AFTER_PUSH` of a `SoftDeleteUser` / `DeleteUser` job: the deletion runs in the queue, without the administrator; the push, in the request of the administrator, is where the hand behind it is known (`deletion_requested`) |
 | Inside a job or not | `Queue::EVENT_BEFORE_EXEC / AFTER_EXEC / AFTER_ERROR`: a depth counter, because the instant driver runs nested jobs inside the request |
@@ -116,6 +117,43 @@ changes them, its owner included: managing a space for its members is an
 administrative act. The same test applies to the global settings: they have
 no owner, so every web change of them is administrative by construction.
 
+### The cascades of a deletion
+
+The other source of noise. When a space is deleted, HumHub removes its
+memberships one by one (`Space::beforeDelete()`) and moves its contents to
+the deleted state one by one (`content\Events::onSpaceDelete()`), and each
+of them triggers its own event: a space with 500 members and 1,000 posts
+leaves 1,500 rows for one decision. The deletion of a user does the same
+for every space they own, inside the queue job. Every row is a true fact,
+but "membership removed" reads like a decision nobody took.
+
+The rows are kept and **marked**: `details.cascade = space_deleted`. The row
+of the space carries the numbers (`memberships`, `contents`). The page shows
+the decision, folds the marked rows and always says how many it does not
+show, with a link to open them; the CSV is always complete. Dropping them
+was the alternative, and it would lose facts: who was a member of a space
+that no longer exists is precisely what nobody can look up afterwards.
+
+The mark is added **after the fact**, when the space is gone.
+`Space::beforeDelete()` removes the memberships before it triggers
+`EVENT_BEFORE_DELETE`, so while they go nothing announces the deletion. The
+recorder remembers the ids of the removals of the request (or of the queue
+job: one frame per job, a worker runs many in one process) and, on the
+deletion of the space, updates those rows — the only change the module ever
+makes to a row, and it only adds. Consequences, stated honestly:
+
+- a deletion that fails half way leaves its rows unmarked: true, since the
+  space was not deleted;
+- if the update fails, the rows stay unmarked and the error is logged;
+- a member removed, or a content deleted, by hand in the very same request
+  before the deletion of the space is marked too: nothing can tell them
+  apart, and no page of HumHub does both in one request;
+- the rows written before version 1.0.1 are not marked;
+- the memberships a deleted user had in the spaces of others are not
+  marked: there the user leaves, the space stays;
+- the marked rows are found by text in `details`, which has no index: the
+  page reads the rows of the period shown. It keeps the table unchanged.
+
 ### Secrets and values
 
 A settings change is audit-relevant *because of what it says*: "the
@@ -124,7 +162,10 @@ secrets — the SMTP password, an API token — and the audit log must never
 become a copy of them. The rule: the value is recorded (truncated) for
 scalar settings, **except** when the name of the setting matches the
 patterns of the secrets (`password`, `secret`, `token`, `key`, and a few
-more), in which case the row says only that the value changed. The old
+more) or **the value itself carries one** — an address with a password
+(`mailerDsn`), a token inside a JSON or a query string (the OEmbed
+providers): the names of those settings give nothing away. In both cases
+the row says only that the value changed. The old
 value is never recorded: it would double the exposure for no benefit.
 
 ### What the log does not record

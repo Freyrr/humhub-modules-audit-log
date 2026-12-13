@@ -19,9 +19,9 @@ $tabs = [
 ];
 ?>
 <div class="panel panel-default gdpr-tools">
-    <div class="panel-heading"><strong>GDPR</strong> Tools</div>
+    <div class="panel-heading"><?= Yii::t('GdprToolsModule.base', '<strong>GDPR</strong> Tools') ?></div>
     <div class="panel-body">
-        <ul class="nav nav-tabs mb-3" role="tablist">
+        <ul class="nav nav-tabs mb-3">
             <?php foreach ($tabs as $id => [$label, $action]): ?>
                 <li class="nav-item">
                     <?= Html::a(Html::encode($label), [$action], [

@@ -9,6 +9,7 @@ namespace humhub\modules\gdprTools\export\contributors;
 use humhub\modules\content\components\ContentActiveRecord;
 use humhub\modules\content\models\Content;
 use humhub\modules\gdprTools\export\PackageWriter;
+use humhub\modules\post\models\Post;
 use humhub\modules\user\models\User;
 use RuntimeException;
 use Throwable;
@@ -56,6 +57,7 @@ class ContentContributor extends BaseContributor
                     'visibility' => (int)$content->visibility === Content::VISIBILITY_PUBLIC ? 'public' : 'private',
                     'state' => (int)$content->state === Content::STATE_DELETED ? 'deleted' : ((int)$content->state === Content::STATE_PUBLISHED ? 'published' : 'draft'),
                     'where' => $where[(int)$content->contentcontainer_id] ?? '',
+                    'title' => null,
                     'text' => null,
                 ];
                 $model = $models[$content->object_model][(int)$content->object_id] ?? null;
@@ -63,7 +65,14 @@ class ContentContributor extends BaseContributor
                     if (!$model instanceof ContentActiveRecord) {
                         throw new RuntimeException('record not found');
                     }
-                    $row['text'] = (string)$model->getContentDescription();
+                    if ($model instanceof Post) {
+                        // The description of a post with a title is the title
+                        // alone: the words of the user are in the message.
+                        $row['title'] = (string)$model->title === '' ? null : $model->title;
+                        $row['text'] = (string)$model->message;
+                    } else {
+                        $row['text'] = (string)$model->getContentDescription();
+                    }
                 } catch (Throwable $e) {
                     $unreadable++;
                     Yii::warning('Export: content ' . $content->id . ' unreadable: ' . $e->getMessage(), 'gdpr-tools');

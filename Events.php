@@ -103,6 +103,17 @@ class Events
         });
     }
 
+    /**
+     * The UserEvent of the user module here, with the new identity in
+     * $event->user (null at the sign-out).
+     */
+    public static function onIdentitySwitch(Event $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::identitySwitched($event->sender, $event->user ?? null);
+        });
+    }
+
     public static function onUserInsert(AfterSaveEvent $event): void
     {
         self::guard(function () use ($event) {

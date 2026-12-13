@@ -45,7 +45,7 @@ class SettingsContributor extends BaseContributor
             $writer->row([
                 'module' => $row['module_id'],
                 'name' => $row['name'],
-                'value' => Audit::isSecret((string)$row['name']) ? '(secret, not exported)' : $row['value'],
+                'value' => Audit::isSecret((string)$row['name'], $row['value']) ? '(secret, not exported)' : $row['value'],
             ]);
         }
         $writer->end();

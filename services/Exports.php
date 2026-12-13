@@ -29,18 +29,27 @@ class Exports
      * One export per user at a time: while one is queued or running, or
      * while the last one is ready and younger than the cooldown, that one
      * is the answer — the export is heavy, the queue is for real requests.
-     * An administrator answering a signed request bypasses the cooldown.
+     * An administrator answering a signed request bypasses the cooldown, and
+     * does not get the export somebody else asked for: they could neither
+     * download it nor hear that it is ready.
      */
     public static function request(User $user, ?User $by = null): Export
     {
         $module = self::module();
         $byAdmin = $by !== null && (int)$by->id !== (int)$user->id;
 
+        if ($module->oneExportPerUser) {
+            $pending = Export::find()
+                ->where(['user_id' => $user->id, 'status' => Export::PENDING])
+                ->andFilterWhere(['requested_by_user_id' => $byAdmin ? $by->id : null])
+                ->orderBy(['id' => SORT_DESC])
+                ->one();
+            if ($pending !== null) {
+                return $pending;
+            }
+        }
         $last = Export::find()->where(['user_id' => $user->id])->orderBy(['id' => SORT_DESC])->one();
         if ($last !== null) {
-            if ($module->oneExportPerUser && in_array((int)$last->status, Export::PENDING, true)) {
-                return $last;
-            }
             if (!$byAdmin && (int)$last->status === Export::STATUS_READY && $last->isDownloadable()
                 && strtotime($last->created_at) > time() - $module->exportCooldownSeconds) {
                 return $last;
@@ -58,6 +67,19 @@ class Exports
         Yii::$app->queue->push(new BuildExport(['exportId' => (int)$export->id]));
 
         return $export;
+    }
+
+    /**
+     * The users with this username or e-mail. More than one is possible: a
+     * username may be written like the e-mail address of somebody else, and
+     * handing the personal data of the wrong person over must not depend on
+     * which of the two has the lower id.
+     *
+     * @return User[]
+     */
+    public static function findUsers(string $name): array
+    {
+        return $name === '' ? [] : User::find()->where(['username' => $name])->orWhere(['email' => $name])->limit(2)->all();
     }
 
     /**
@@ -140,7 +162,8 @@ class Exports
      * Deletes the packages past their expiry (the rows stay as the record
      * that the export happened), marks as failed the exports stuck in the
      * queue for more than a day, and removes the files no row points to
-     * (a job killed halfway). Returns the files deleted.
+     * (a job killed halfway: its package, the part files with the rows of a
+     * section, the temporary file of ZipArchive). Returns the files deleted.
      */
     public static function expire(?int $now = null): int
     {
@@ -167,8 +190,8 @@ class Exports
         $dir = self::module()->storagePath();
         if (is_dir($dir)) {
             $known = array_flip(Export::find()->select('file_path')->where(['<>', 'file_path', ''])->column());
-            foreach (glob($dir . '/export-*.zip') ?: [] as $file) {
-                if (!isset($known[basename($file)]) && filemtime($file) < $now - 86400) {
+            foreach (glob($dir . '/*') ?: [] as $file) {
+                if (is_file($file) && !isset($known[basename($file)]) && filemtime($file) < $now - 86400) {
                     @unlink($file);
                     $deleted++;
                 }

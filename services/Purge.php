@@ -36,8 +36,13 @@ class Purge
         // the recording says: an administrator who stops the audit must not
         // freeze the existing log forever — it is personal data, and its
         // retention is what the privacy policy promises.
-        $rows = self::purgeAudit($now);
-        $files = Exports::expire($now);
+        // The packages expire even when the purge of the log fails: they are
+        // the most sensitive files the module keeps.
+        try {
+            $rows = self::purgeAudit($now);
+        } finally {
+            $files = Exports::expire($now);
+        }
 
         return [$rows, $files];
     }

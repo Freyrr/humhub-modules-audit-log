@@ -13,6 +13,7 @@ use humhub\modules\gdprTools\services\Exports;
 use humhub\modules\user\components\BaseAccountController;
 use Yii;
 use yii\web\BadRequestHttpException;
+use yii\web\ForbiddenHttpException;
 use yii\web\NotFoundHttpException;
 
 /**
@@ -29,7 +30,17 @@ class AccountController extends BaseAccountController
             throw new NotFoundHttpException();
         }
 
-        return parent::beforeAction($action);
+        if (!parent::beforeAction($action)) {
+            return false;
+        }
+        // The package holds the private messages: an administrator who
+        // impersonates the user may use the account, not take its data out.
+        // The way to do that is the page of the module, which says who did.
+        if (in_array($action->id, ['request', 'download'], true) && Yii::$app->user->getImpersonation()->isActive()) {
+            throw new ForbiddenHttpException(Yii::t('GdprToolsModule.base', 'The personal data of a user cannot be exported while impersonating them.'));
+        }
+
+        return true;
     }
 
     public function actionIndex()

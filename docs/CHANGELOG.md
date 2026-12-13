@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.0.1 (December 13, 2026)
+
+- Deleting a space no longer floods the audit log: the rows of the
+  memberships and of the contents that go with it (also when the space goes
+  with its owner) are marked `cascade: space_deleted`, the row of the space
+  says how many they are, and the page folds them, says how many it does not
+  show and opens them on request. Nothing is dropped, and the CSV is always
+  complete. Rows written before this version are not marked.
+
+Fixes of a second review:
+
+- the files the users uploaded are in the package again: since HumHub 1.19
+  their path is relative to the file storage, and every file was listed as
+  missing. Storages that are not a local disk work too;
+- the text of a post with a title is in the export, not only its title;
+- long file names keep the id at their start and their extension;
+- secrets inside the value of a setting are masked (`mailerDsn` with the
+  password of the mail server, the access tokens of the OEmbed providers,
+  addresses with a password), in the audit log and in the export;
+- an administrator who impersonates a user is the actor of what they do,
+  with the user in the details; the start and the end are recorded; the
+  export cannot be asked for or downloaded while impersonating;
+- what a killed export job left on the disk is deleted after a day, and a
+  failed purge of the log no longer stops the expiry of the packages;
+- an administrator no longer gets the pending export of the user, which
+  they could not download;
+- a name that matches two users (the username of one is the e-mail of the
+  other) starts no export.
+
+For the Marketplace:
+
+- accessibility: the tabs of the page are marked as links with the current
+  one; the heading of the page can be translated; the empty English message
+  file is gone;
+- documentation: `docs/README.md`, and `docs/DEVELOPER.md` for the tests and
+  the development environment; shorter description.
+
 ## 1.0.0 (December 12, 2026)
 
 First version.

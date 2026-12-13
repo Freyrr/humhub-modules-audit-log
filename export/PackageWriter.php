@@ -170,6 +170,31 @@ class PackageWriter
         return $target;
     }
 
+    /**
+     * Adds a binary file read from a stream, for the files that are not on
+     * a local disk: copied next to the package, deleted when it is closed.
+     *
+     * @param resource $source
+     */
+    public function stream($source, string $name): ?string
+    {
+        $temp = tempnam(dirname($this->path), 'part-');
+        if ($temp === false) {
+            throw new RuntimeException('Cannot write a part of the package ' . basename($this->path));
+        }
+        $this->parts[] = $temp;
+        $handle = fopen($temp, 'wb');
+        $copied = $handle !== false && stream_copy_to_stream($source, $handle) !== false;
+        if ($handle !== false) {
+            fclose($handle);
+        }
+        if (is_resource($source)) {
+            fclose($source);
+        }
+
+        return $copied ? $this->file($temp, $name) : null;
+    }
+
     /** A note of the current section, shown in the index. */
     public function note(string $text): void
     {
@@ -229,7 +254,9 @@ class PackageWriter
     }
 
     /**
-     * A file name that cannot climb out of its folder of the package.
+     * A file name that cannot climb out of its folder of the package. A long
+     * one is cut in the middle: the start holds the id that makes it unique,
+     * the end the extension.
      */
     public static function safeName(string $name): string
     {
@@ -237,7 +264,11 @@ class PackageWriter
         $parts = array_filter(explode('/', $name), static fn($p) => $p !== '' && $p !== '.' && $p !== '..');
         $name = implode('/', array_map(static fn($p) => preg_replace('/[^\p{L}\p{N}._ -]+/u', '_', $p), $parts));
 
-        return $name === '' ? 'file' : mb_substr($name, -180);
+        if (mb_strlen($name) > 180) {
+            $name = mb_substr($name, 0, 140) . '_' . mb_substr($name, -39);
+        }
+
+        return $name === '' ? 'file' : $name;
     }
 
     private function index(string $title, string $intro, array $missing): string
