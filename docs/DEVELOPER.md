@@ -1,6 +1,6 @@
 # Developer documentation
 
-How the module works and why is in [DESIGN.md](DESIGN.md). This page is
+How the module works and why is in `DESIGN.md`. This page is
 about testing it and running it for development.
 
 The scripts named here are in the

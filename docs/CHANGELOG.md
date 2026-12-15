@@ -87,4 +87,4 @@ First version.
 - tests: Codeception unit and functional suites, green on MariaDB 11 and
   MySQL 8.4; the runner checks the install before running and never
   reuses incomplete containers;
-- design and documentation: [DESIGN.md](DESIGN.md), [MANUAL.md](MANUAL.md).
+- design and documentation: `DESIGN.md`, `MANUAL.md`.

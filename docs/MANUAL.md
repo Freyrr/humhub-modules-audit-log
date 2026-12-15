@@ -137,4 +137,4 @@ known: when a user is deleted, their actions in the log keep the name they
 had — an audit trail that forgets who did things exactly when the user
 leaves would not be an audit trail. This is a documented, deliberate
 choice under the accountability principle; mention it in your records of
-processing. The full reasoning is in [DESIGN.md](DESIGN.md).
+processing. The full reasoning is in `DESIGN.md`.

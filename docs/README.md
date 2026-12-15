@@ -34,8 +34,8 @@ questions.
 
 ## Documentation
 
-- [Manual](MANUAL.md): the log, the export, the settings, the console
-- [Design](DESIGN.md): how the module works and why
-- [Developer documentation](DEVELOPER.md): tests and development environment
-- [Changelog](CHANGELOG.md)
-- [Licence](LICENCE.md): AGPL-3.0-or-later
+- Manual: the log, the export, the settings, the console
+- Design (`docs/DESIGN.md`): how the module works and why
+- Developer documentation: tests and development environment
+- Changelog
+- Licence: AGPL-3.0-or-later
