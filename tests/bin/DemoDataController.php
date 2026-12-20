@@ -4,12 +4,10 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace gdprTools\dev;
+namespace auditLog\dev;
 
-use humhub\modules\gdprTools\models\AuditEvent;
-use humhub\modules\gdprTools\models\Export;
-use humhub\modules\gdprTools\services\Audit;
-use humhub\modules\gdprTools\services\Exports;
+use humhub\modules\auditLog\models\AuditEvent;
+use humhub\modules\auditLog\services\Audit;
 use humhub\modules\user\models\User;
 use Yii;
 use yii\console\Controller;
@@ -17,8 +15,8 @@ use yii\console\ExitCode;
 
 /**
  * Demo data for the development environment (tests/bin/dev-setup.sh): a
- * few users, three weeks of audit rows in the table of the module, and
- * exports in every state. Development only: registered by dev-setup.sh in
+ * few users and three weeks of audit rows in the table of the module.
+ * Development only: registered by dev-setup.sh in
  * the console configuration of the dev container. The users are created
  * through the models of HumHub, as an administrator would; the audit rows
  * are written directly, because a console command has no hand behind it
@@ -40,7 +38,6 @@ class DemoDataController extends Controller
         }
         $admin = User::findOne(['username' => 'admin']);
         AuditEvent::deleteAll();
-        Export::deleteAll();
 
         $now = time();
         $adminLabel = $admin->displayName . ' (' . $admin->username . ')';
@@ -76,16 +73,8 @@ class DemoDataController extends Controller
         Yii::$app->db->createCommand()->batchInsert(AuditEvent::tableName(),
             ['created_at', 'category', 'action', 'actor_user_id', 'actor_label', 'source', 'subject_type', 'subject_id', 'subject_label', 'details'], $rows)->execute();
 
-        // Exports: built for real (Exports::build), in several states.
-        foreach ([$users[0], $users[1], $admin] as $i => $user) {
-            $export = Exports::request($user, $i === 1 ? $admin : $user);
-            Exports::build((int)$export->id);
-        }
-        Export::updateAll(['status' => Export::STATUS_EXPIRED, 'file_path' => '', 'file_size' => 0,
-            'created_at' => date('Y-m-d H:i:s', $now - 20 * 86400), 'ready_at' => date('Y-m-d H:i:s', $now - 20 * 86400),
-            'expires_at' => date('Y-m-d H:i:s', $now - 13 * 86400), 'download_count' => 1], ['user_id' => $users[0]->id]);
 
-        $this->stdout(count($rows) . " audit rows, 3 exports.\n");
+        $this->stdout(count($rows) . " audit rows.\n");
 
         return ExitCode::OK;
     }

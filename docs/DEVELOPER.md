@@ -1,11 +1,11 @@
 # Developer documentation
 
-How the module works and why is in `DESIGN.md`. This page is
-about testing it and running it for development.
+How the module works and why is in the design document (`docs/DESIGN.md`).
+This page is about testing it and running it for development.
 
-The scripts named here are in the
-[repository](https://github.com/Freyrr/humhub-modules-gdpr-tools), not in
-the package of the Marketplace: clone the repository to use them.
+The scripts named here are in the repository
+(https://github.com/Freyrr/humhub-modules-audit-log), not in the package of
+the Marketplace: clone the repository to use them.
 
 ## Running the tests
 
@@ -21,18 +21,19 @@ The script starts the database (MariaDB 11, or MySQL 8.4 with
 `DB_ENGINE=mysql`) and the official HumHub image, installs the test
 database, enables the module and runs the suite. `--keep` keeps the
 containers for faster reruns. Run one suite at a time: they share the
-database.
+database. The containers are named `audit-log-test-db-<engine>` and
+`audit-log-test-app-<engine>`, apart from those of other modules.
 
 | Test class | What it covers |
 |---|---|
-| `unit/MigrationTest` | Collation, engine and keys of the tables |
-| `unit/AuditTest` | What is recorded and what is not, secrets, impersonation, the rows that go with a deleted space |
-| `unit/ExportTest` | The content of the package, memory and queries on large accounts, who may download, expiry |
+| `unit/MigrationTest` | The collation of the table |
+| `unit/AuditTest` | What is recorded and what is not, secrets, impersonation, the rows that go with a deleted space, no error while the module is enabled, a missing table is logged |
+| `unit/PurgeTest` | The retention, also with the recording switched off |
 | `functional/AdminCest` | The pages and the access rights |
 
 ## Development environment
 
-`tests/docker-compose.yml` runs a HumHub at http://localhost:8084 with the
+`tests/docker-compose.yml` runs a HumHub at http://localhost:8086 with the
 module mounted. From the root of the repository:
 
 ```
@@ -41,12 +42,12 @@ bash tests/bin/dev-setup.sh --reset   # start over from empty volumes
 python tests/bin/take-screenshots.py  # screenshots, English and Italian; needs Chrome and selenium
 ```
 
-## Adding data to the export
+## Recording from another module
 
-Another module adds its section on the event
-`Exporter::EVENT_COLLECT_CONTRIBUTORS`: append an object that implements
-`humhub\modules\gdprTools\export\ExportContributor` to
-`$event->contributors`.
+Another module can write its own rows with
+`humhub\modules\auditLog\services\Audit::record($category, $action,
+$subject, $details)`, when the module is enabled. The same promises hold:
+nothing sensitive in the details, and the call never throws.
 
 ## Translations
 

@@ -4,20 +4,19 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace gdprTools;
+namespace auditLog;
 
-use humhub\modules\gdprTools\models\AuditEvent;
-use humhub\modules\gdprTools\models\Export;
-use humhub\modules\gdprTools\Module;
+use humhub\modules\auditLog\models\AuditEvent;
+use humhub\modules\auditLog\Module;
 use tests\codeception\_support\HumHubDbTestCase;
 use Yii;
 
 /**
- * Base of the unit tests: empty tables and default settings of the module.
+ * Base of the unit tests: an empty table and default settings of the module.
  */
-abstract class GdprTestCase extends HumHubDbTestCase
+abstract class AuditLogTestCase extends HumHubDbTestCase
 {
-    private const SETTINGS = ['auditEnabled', 'exportEnabled', 'exportSelfService', 'auditRetentionDays', 'exportExpiryDays', 'lastPurgeAt'];
+    private const SETTINGS = ['auditEnabled', 'auditRetentionDays', 'lastPurgeAt'];
 
     protected function _before()
     {
@@ -26,13 +25,12 @@ abstract class GdprTestCase extends HumHubDbTestCase
             $this->module()->settings->delete($name);
         }
         AuditEvent::deleteAll();
-        Export::deleteAll();
     }
 
     protected function module(): Module
     {
         /** @var Module $module */
-        $module = Yii::$app->getModule('gdpr-tools');
+        $module = Yii::$app->getModule('audit-log');
 
         return $module;
     }

@@ -19,8 +19,8 @@ SUITE="${1:-}"
 KEEP="${2:-}"
 [ "$SUITE" = "--keep" ] && { KEEP="--keep"; SUITE=""; }
 MODULE_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-DB="ci-test-db-${DB_ENGINE:-mariadb}"
-APP="ci-test-humhub-${DB_ENGINE:-mariadb}"
+DB="audit-log-test-db-${DB_ENGINE:-mariadb}"
+APP="audit-log-test-app-${DB_ENGINE:-mariadb}"
 IMAGE="${HUMHUB_IMAGE:-humhub/humhub:1.19.5}"
 if [ "${DB_ENGINE:-mariadb}" = "mysql" ]; then
     DB_IMAGE=mysql:8.4
@@ -33,13 +33,14 @@ else
 fi
 
 # Containers left by another run are reused only when they serve this
-# module and their install is complete: the names are shared with the
-# sibling modules, and a run stopped during the setup leaves a half
-# installed database whose tests all fail on missing tables.
+# module and their install is complete: a run stopped during the setup
+# leaves a half installed database whose tests all fail on missing tables.
+# The names carry the id of the module, so that the sibling modules of the
+# author (their runners use ci-test-*) never take these containers.
 installed() {
-    docker exec "$APP" sh -c 'test -d /opt/humhub/protected/modules/gdpr-tools/tests' > /dev/null 2>&1 \
+    docker exec "$APP" sh -c 'test -d /opt/humhub/protected/modules/audit-log/tests' > /dev/null 2>&1 \
         && docker exec "$DB" "$DB_CLI" -h127.0.0.1 -uroot -proot humhub_test \
-            -e "SELECT 1 FROM live LIMIT 1; SELECT 1 FROM module_enabled WHERE module_id='gdpr-tools'" 2>/dev/null | grep -q 1
+            -e "SELECT 1 FROM live LIMIT 1; SELECT 1 FROM module_enabled WHERE module_id='audit-log'" 2>/dev/null | grep -q 1
 }
 if docker inspect "$DB" > /dev/null 2>&1 && ! installed; then
     echo "Containers $DB/$APP are incomplete or serve another module: recreating them." >&2
@@ -56,7 +57,7 @@ if ! docker inspect "$DB" > /dev/null 2>&1; then
     # container shares the network of the database container.
     MSYS_NO_PATHCONV=1 docker run -d --name "$APP" --network "container:$DB" \
         -e HUMHUB_PATH=/opt/humhub \
-        -v "$MODULE_DIR:/opt/humhub/protected/modules/gdpr-tools" \
+        -v "$MODULE_DIR:/opt/humhub/protected/modules/audit-log" \
         --entrypoint sleep "$IMAGE" infinity > /dev/null
     # Over TCP, as HumHub connects: during its initialisation the image runs
     # a temporary server reachable only through the socket, then restarts
@@ -76,12 +77,12 @@ if ! docker inspect "$DB" > /dev/null 2>&1; then
     # the "user" table (MigrationTest checks it).
     docker exec "$DB" "$DB_CLI" -uroot -proot -e 'ALTER DATABASE humhub_test COLLATE utf8mb4_general_ci'
     # Runs the module migrations and marks it enabled for every suite.
-    docker exec "$APP" sh -c 'cd /opt/humhub && php protected/humhub/tests/codeception/bin/yii module/enable gdpr-tools > /dev/null'
+    docker exec "$APP" sh -c 'cd /opt/humhub && php protected/humhub/tests/codeception/bin/yii module/enable audit-log > /dev/null'
     installed || { echo "The setup of the test containers is incomplete." >&2; false; }
     trap - ERR
 fi
 
-docker exec "$APP" sh -c "cd /opt/humhub/protected/modules/gdpr-tools/tests \
+docker exec "$APP" sh -c "cd /opt/humhub/protected/modules/audit-log/tests \
     && php /opt/humhub/protected/vendor/bin/codecept build > /dev/null \
     && php -d 'error_reporting=E_ALL & ~E_DEPRECATED' /opt/humhub/protected/vendor/bin/codecept run $SUITE" || status=$?
 

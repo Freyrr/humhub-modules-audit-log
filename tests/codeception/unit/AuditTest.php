@@ -4,13 +4,13 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace gdprTools\unit;
+namespace auditLog\unit;
 
-use gdprTools\GdprTestCase;
+use auditLog\AuditLogTestCase;
 use humhub\modules\content\models\Content;
-use humhub\modules\gdprTools\models\AuditEvent;
-use humhub\modules\gdprTools\models\AuditFilter;
-use humhub\modules\gdprTools\services\Audit;
+use humhub\modules\auditLog\models\AuditEvent;
+use humhub\modules\auditLog\models\AuditFilter;
+use humhub\modules\auditLog\services\Audit;
 use humhub\modules\post\models\Post;
 use humhub\modules\space\helpers\MembershipHelper;
 use humhub\modules\space\models\Membership;
@@ -24,7 +24,7 @@ use yii\base\Event;
  * The capture points on the real models of HumHub: the events are wired
  * (config.php) and carry what the recorder needs.
  */
-class AuditTest extends GdprTestCase
+class AuditTest extends AuditLogTestCase
 {
     public function testStatusChangeIsRecordedWithTheTransition(): void
     {
@@ -320,12 +320,82 @@ class AuditTest extends GdprTestCase
 
     public function testNothingBreaksWhenTheTableIsGone(): void
     {
-        Yii::$app->db->createCommand('RENAME TABLE gdpr_tools_audit_event TO gdpr_tools_audit_event_off')->execute();
+        $errors = $this->auditErrors(function () {
+            Yii::$app->db->createCommand('RENAME TABLE audit_log_event TO audit_log_event_off')->execute();
+            try {
+                $this->assertNull(Audit::record('auth', 'login'));
+            } finally {
+                Yii::$app->db->createCommand('RENAME TABLE audit_log_event_off TO audit_log_event')->execute();
+            }
+        });
+        // The module is installed: a table that went missing is a broken
+        // install, and it must be said.
+        $this->assertTrue(Audit::isInstalled());
+        $this->assertSame(1, $errors);
+    }
+
+    /**
+     * Module::enable() of the core registers the handlers and fires
+     * EVENT_AFTER_MODULE_ENABLE before the migrations create the table: the
+     * settings written in between must not log "Audit failed ... The table
+     * does not exist" (reported by the review of the Marketplace). The state
+     * of that moment is rebuilt here: no table, no migration recorded.
+     */
+    public function testTheEnablingOfTheModuleLogsNoError(): void
+    {
+        $db = Yii::$app->db;
+        $migration = (new \yii\db\Query())->from('{{%migration}}')->where(['version' => Audit::INITIAL_MIGRATION])->one();
+        $this->assertNotFalse($migration, 'The test environment enables the module with its migration.');
+        $errors = $this->auditErrors(function () use ($db, $migration) {
+            $db->createCommand('RENAME TABLE audit_log_event TO audit_log_event_off')->execute();
+            $db->createCommand()->delete('{{%migration}}', ['version' => Audit::INITIAL_MIGRATION])->execute();
+            try {
+                $this->assertFalse(Audit::isInstalled());
+                $this->becomeUser('Admin');
+                // What the handlers see during the enabling: a setting written
+                // in a web request by an administrator, and a module event.
+                Yii::$app->settings->set('name', 'Written while the module is enabled');
+                Audit::moduleChanged('enabled', new \humhub\components\ModuleEvent(['moduleId' => 'wiki']));
+                $this->assertNull(Audit::record('auth', 'login'));
+            } finally {
+                $db->createCommand()->insert('{{%migration}}', $migration)->execute();
+                $db->createCommand('RENAME TABLE audit_log_event_off TO audit_log_event')->execute();
+            }
+        });
+        $this->assertSame(0, $errors, 'No error while the table does not exist yet.');
+        $this->assertTrue(Audit::isInstalled());
+    }
+
+    public function testTheCachesWrittenAtTheEnablingOfAModuleAreNotRecorded(): void
+    {
+        // Written again at every module enabled or disabled: the row of the
+        // module is the decision, the signature its echo.
+        $this->becomeUser('Admin');
+        Yii::$app->settings->set('system.rev.signature', '1.19|' . uniqid());
+        // Deleted at every module enabled, written back by the next page.
+        Yii::$app->settings->setSerialized('themeParents', ['/a/theme']);
+        Yii::$app->settings->delete('themeParents');
+        $this->assertCount(0, $this->rows('settings', 'changed'));
+        $this->assertCount(0, $this->rows('settings', 'deleted'));
+    }
+
+    /**
+     * The errors the module writes to the Yii log while $body runs. The
+     * logger of Codeception keeps no messages (it prints them as debug
+     * output): a plain logger of Yii takes its place meanwhile, one that
+     * never flushes, so that it holds them all.
+     */
+    private function auditErrors(callable $body): int
+    {
+        $previous = Yii::getLogger();
+        $logger = new \yii\log\Logger(['flushInterval' => PHP_INT_MAX]);
+        Yii::setLogger($logger);
         try {
-            Audit::record('auth', 'login');
-            $this->assertTrue(true);
+            $body();
         } finally {
-            Yii::$app->db->createCommand('RENAME TABLE gdpr_tools_audit_event_off TO gdpr_tools_audit_event')->execute();
+            Yii::setLogger($previous);
         }
+
+        return count(array_filter($logger->messages, static fn($m) => $m[1] === \yii\log\Logger::LEVEL_ERROR && $m[2] === 'audit-log'));
     }
 }

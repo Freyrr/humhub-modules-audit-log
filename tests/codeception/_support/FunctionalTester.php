@@ -5,7 +5,7 @@
  *
  */
 
-namespace gdprTools;
+namespace auditLog;
 
 use Codeception\Lib\Friend;
 

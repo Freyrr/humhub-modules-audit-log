@@ -8,33 +8,26 @@ use humhub\commands\CronController;
 use humhub\components\ModuleManager;
 use humhub\modules\admin\widgets\AdminMenu;
 use humhub\modules\content\models\Content;
-use humhub\modules\gdprTools\Events;
-use humhub\modules\gdprTools\Module;
+use humhub\modules\auditLog\Events;
+use humhub\modules\auditLog\Module;
 use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\components\User as HumHubWebUser;
 use humhub\modules\user\models\User;
-use humhub\modules\user\widgets\AccountMenu;
 use yii\base\Controller;
 use yii\db\ActiveRecord;
 use yii\queue\Queue;
 use yii\web\User as WebUser;
 
 return [
-    'id' => 'gdpr-tools',
+    'id' => 'audit-log',
     'class' => Module::class,
-    'namespace' => 'humhub\modules\gdprTools',
+    'namespace' => 'humhub\modules\auditLog',
     'events' => [
         [
             'class' => AdminMenu::class,
             'event' => AdminMenu::EVENT_INIT,
             'callback' => [Events::class, 'onAdminMenuInit'],
-        ],
-        [
-            // The users find their export in the menu of their account.
-            'class' => AccountMenu::class,
-            'event' => AccountMenu::EVENT_INIT,
-            'callback' => [Events::class, 'onAccountMenuInit'],
         ],
         [
             // Authentication: sign-ins and sign-outs. Failed attempts have
@@ -192,14 +185,14 @@ return [
             'callback' => [Events::class, 'onModuleDisable'],
         ],
         [
-            // Daily run (triggered by "cron/run" once a day): the audit log and the expired exports are
-            // purged once a day.
+            // Daily run (triggered by "cron/run" once a day): the audit log
+            // older than its retention is purged.
             'class' => CronController::class,
             'event' => CronController::EVENT_ON_DAILY_RUN,
             'callback' => [Events::class, 'onCronDailyRun'],
         ],
     ],
     'consoleControllerMap' => [
-        'gdpr-tools' => 'humhub\modules\gdprTools\commands\GdprController',
+        'audit-log' => 'humhub\modules\auditLog\commands\AuditLogController',
     ],
 ];

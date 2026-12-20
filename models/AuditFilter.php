@@ -4,9 +4,9 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace humhub\modules\gdprTools\models;
+namespace humhub\modules\auditLog\models;
 
-use humhub\modules\gdprTools\services\Audit;
+use humhub\modules\auditLog\services\Audit;
 use humhub\modules\space\models\Space;
 use yii\base\Model;
 use yii\db\ActiveQuery;

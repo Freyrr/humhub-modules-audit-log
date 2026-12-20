@@ -4,25 +4,25 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace humhub\modules\gdprTools\services;
+namespace humhub\modules\auditLog\services;
 
-use humhub\modules\gdprTools\models\AuditEvent;
-use humhub\modules\gdprTools\Module;
+use humhub\modules\auditLog\models\AuditEvent;
+use humhub\modules\auditLog\Module;
 use Yii;
 
 /**
- * The daily purge: the audit log older than its retention, the exports
- * past their expiry. The audit log is itself personal data — it cannot be
- * kept forever (docs/DESIGN.md, "Retention and the purge").
+ * The daily purge: the audit log older than its retention. The audit log
+ * is itself personal data — it cannot be kept forever (docs/DESIGN.md,
+ * "Retention and the purge").
  */
 class Purge
 {
     /**
      * Runs the purge when it is due (once per purgeIntervalHours), or
-     * always with $force. Returns [audit rows deleted, export files
-     * deleted], or null when not due.
+     * always with $force. Returns the number of audit rows deleted, or null
+     * when not due.
      */
-    public static function run(bool $force = false, ?int $now = null): ?array
+    public static function run(bool $force = false, ?int $now = null): ?int
     {
         $now ??= time();
         $module = self::module();
@@ -36,15 +36,7 @@ class Purge
         // the recording says: an administrator who stops the audit must not
         // freeze the existing log forever — it is personal data, and its
         // retention is what the privacy policy promises.
-        // The packages expire even when the purge of the log fails: they are
-        // the most sensitive files the module keeps.
-        try {
-            $rows = self::purgeAudit($now);
-        } finally {
-            $files = Exports::expire($now);
-        }
-
-        return [$rows, $files];
+        return self::purgeAudit($now);
     }
 
     /**
@@ -76,7 +68,7 @@ class Purge
     private static function module(): Module
     {
         /** @var Module $module */
-        $module = Yii::$app->getModule('gdpr-tools');
+        $module = Yii::$app->getModule('audit-log');
 
         return $module;
     }

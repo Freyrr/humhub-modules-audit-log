@@ -1,5 +1,5 @@
 actor: Tester
-namespace: gdprTools
+namespace: auditLog
 bootstrap: _bootstrap.php
 settings:
     suite_class: \PHPUnit_Framework_TestSuite

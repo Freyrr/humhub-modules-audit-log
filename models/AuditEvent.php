@@ -4,10 +4,10 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace humhub\modules\gdprTools\models;
+namespace humhub\modules\auditLog\models;
 
 use humhub\components\ActiveRecord;
-use humhub\modules\gdprTools\services\Audit;
+use humhub\modules\auditLog\services\Audit;
 use Yii;
 
 /**
@@ -29,7 +29,7 @@ class AuditEvent extends ActiveRecord
 {
     public static function tableName()
     {
-        return 'gdpr_tools_audit_event';
+        return 'audit_log_event';
     }
 
     /**
@@ -48,10 +48,10 @@ class AuditEvent extends ActiveRecord
     public static function sourceLabel(int $source): string
     {
         return match ($source) {
-            Audit::SOURCE_WEB => Yii::t('GdprToolsModule.base', 'web'),
-            Audit::SOURCE_API => Yii::t('GdprToolsModule.base', 'API'),
-            Audit::SOURCE_QUEUE => Yii::t('GdprToolsModule.base', 'background job'),
-            default => Yii::t('GdprToolsModule.base', 'console'),
+            Audit::SOURCE_WEB => Yii::t('AuditLogModule.base', 'web'),
+            Audit::SOURCE_API => Yii::t('AuditLogModule.base', 'API'),
+            Audit::SOURCE_QUEUE => Yii::t('AuditLogModule.base', 'background job'),
+            default => Yii::t('AuditLogModule.base', 'console'),
         };
     }
 
@@ -61,15 +61,14 @@ class AuditEvent extends ActiveRecord
     public static function categoryLabels(): array
     {
         return [
-            'auth' => Yii::t('GdprToolsModule.base', 'Sign-ins'),
-            'user' => Yii::t('GdprToolsModule.base', 'Users'),
-            'content' => Yii::t('GdprToolsModule.base', 'Content'),
-            'space' => Yii::t('GdprToolsModule.base', 'Spaces'),
-            'membership' => Yii::t('GdprToolsModule.base', 'Memberships'),
-            'settings' => Yii::t('GdprToolsModule.base', 'Settings'),
-            'module' => Yii::t('GdprToolsModule.base', 'Modules'),
-            'export' => Yii::t('GdprToolsModule.base', 'Data exports'),
-            'audit' => Yii::t('GdprToolsModule.base', 'Audit log'),
+            'auth' => Yii::t('AuditLogModule.base', 'Sign-ins'),
+            'user' => Yii::t('AuditLogModule.base', 'Users'),
+            'content' => Yii::t('AuditLogModule.base', 'Content'),
+            'space' => Yii::t('AuditLogModule.base', 'Spaces'),
+            'membership' => Yii::t('AuditLogModule.base', 'Memberships'),
+            'settings' => Yii::t('AuditLogModule.base', 'Settings'),
+            'module' => Yii::t('AuditLogModule.base', 'Modules'),
+            'audit' => Yii::t('AuditLogModule.base', 'Audit log'),
         ];
     }
 
@@ -115,36 +114,30 @@ class AuditEvent extends ActiveRecord
     public function actionLabel(): string
     {
         $labels = [
-            'login' => Yii::t('GdprToolsModule.base', 'signed in'),
-            'logout' => Yii::t('GdprToolsModule.base', 'signed out'),
-            'created' => Yii::t('GdprToolsModule.base', 'created'),
-            'updated' => Yii::t('GdprToolsModule.base', 'changed'),
-            'changed' => Yii::t('GdprToolsModule.base', 'changed'),
-            'approved' => Yii::t('GdprToolsModule.base', 'approved'),
-            'enabled' => Yii::t('GdprToolsModule.base', 'enabled'),
-            'disabled' => Yii::t('GdprToolsModule.base', 'disabled'),
-            'deactivated' => Yii::t('GdprToolsModule.base', 'deactivated'),
-            'soft_deleted' => Yii::t('GdprToolsModule.base', 'deleted (recoverable)'),
-            'deleted' => Yii::t('GdprToolsModule.base', 'deleted'),
-            'deletion_requested' => Yii::t('GdprToolsModule.base', 'deletion requested'),
-            'impersonation_started' => Yii::t('GdprToolsModule.base', 'impersonation started'),
-            'impersonation_ended' => Yii::t('GdprToolsModule.base', 'impersonation ended'),
-            'restored' => Yii::t('GdprToolsModule.base', 'restored'),
-            'archived' => Yii::t('GdprToolsModule.base', 'archived'),
-            'unarchived' => Yii::t('GdprToolsModule.base', 'unarchived'),
-            'invited' => Yii::t('GdprToolsModule.base', 'invited'),
-            'applied' => Yii::t('GdprToolsModule.base', 'applied'),
-            'added' => Yii::t('GdprToolsModule.base', 'added'),
-            'joined' => Yii::t('GdprToolsModule.base', 'joined'),
-            'role_changed' => Yii::t('GdprToolsModule.base', 'role changed'),
-            'removed' => Yii::t('GdprToolsModule.base', 'removed'),
-            'exported' => Yii::t('GdprToolsModule.base', 'downloaded as CSV'),
-            'requested' => Yii::t('GdprToolsModule.base', 'requested'),
-            'requested_by_admin' => Yii::t('GdprToolsModule.base', 'requested by an administrator'),
-            'ready' => Yii::t('GdprToolsModule.base', 'ready'),
-            'failed' => Yii::t('GdprToolsModule.base', 'failed'),
-            'downloaded' => Yii::t('GdprToolsModule.base', 'downloaded'),
-            'expired' => Yii::t('GdprToolsModule.base', 'expired'),
+            'login' => Yii::t('AuditLogModule.base', 'signed in'),
+            'logout' => Yii::t('AuditLogModule.base', 'signed out'),
+            'created' => Yii::t('AuditLogModule.base', 'created'),
+            'updated' => Yii::t('AuditLogModule.base', 'changed'),
+            'changed' => Yii::t('AuditLogModule.base', 'changed'),
+            'approved' => Yii::t('AuditLogModule.base', 'approved'),
+            'enabled' => Yii::t('AuditLogModule.base', 'enabled'),
+            'disabled' => Yii::t('AuditLogModule.base', 'disabled'),
+            'deactivated' => Yii::t('AuditLogModule.base', 'deactivated'),
+            'soft_deleted' => Yii::t('AuditLogModule.base', 'deleted (recoverable)'),
+            'deleted' => Yii::t('AuditLogModule.base', 'deleted'),
+            'deletion_requested' => Yii::t('AuditLogModule.base', 'deletion requested'),
+            'impersonation_started' => Yii::t('AuditLogModule.base', 'impersonation started'),
+            'impersonation_ended' => Yii::t('AuditLogModule.base', 'impersonation ended'),
+            'restored' => Yii::t('AuditLogModule.base', 'restored'),
+            'archived' => Yii::t('AuditLogModule.base', 'archived'),
+            'unarchived' => Yii::t('AuditLogModule.base', 'unarchived'),
+            'invited' => Yii::t('AuditLogModule.base', 'invited'),
+            'applied' => Yii::t('AuditLogModule.base', 'applied'),
+            'added' => Yii::t('AuditLogModule.base', 'added'),
+            'joined' => Yii::t('AuditLogModule.base', 'joined'),
+            'role_changed' => Yii::t('AuditLogModule.base', 'role changed'),
+            'removed' => Yii::t('AuditLogModule.base', 'removed'),
+            'exported' => Yii::t('AuditLogModule.base', 'downloaded as CSV'),
         ];
 
         return $labels[$this->action] ?? str_replace('_', ' ', (string)$this->action);
@@ -157,14 +150,13 @@ class AuditEvent extends ActiveRecord
     public function subjectTypeLabel(): string
     {
         $labels = [
-            'user' => Yii::t('GdprToolsModule.base', 'user'),
-            'space' => Yii::t('GdprToolsModule.base', 'space'),
-            'content' => Yii::t('GdprToolsModule.base', 'content'),
-            'membership' => Yii::t('GdprToolsModule.base', 'membership'),
-            'module' => Yii::t('GdprToolsModule.base', 'module'),
-            'setting' => Yii::t('GdprToolsModule.base', 'setting'),
-            'container_setting' => Yii::t('GdprToolsModule.base', 'setting'),
-            'export' => Yii::t('GdprToolsModule.base', 'export'),
+            'user' => Yii::t('AuditLogModule.base', 'user'),
+            'space' => Yii::t('AuditLogModule.base', 'space'),
+            'content' => Yii::t('AuditLogModule.base', 'content'),
+            'membership' => Yii::t('AuditLogModule.base', 'membership'),
+            'module' => Yii::t('AuditLogModule.base', 'module'),
+            'setting' => Yii::t('AuditLogModule.base', 'setting'),
+            'container_setting' => Yii::t('AuditLogModule.base', 'setting'),
         ];
 
         return $labels[$this->subject_type] ?? (string)$this->subject_type;

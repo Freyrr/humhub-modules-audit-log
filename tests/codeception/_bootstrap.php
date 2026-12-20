@@ -10,7 +10,7 @@
  *
  * The HumHub installation is found through the HUMHUB_PATH environment
  * variable, then the "humhub_root" entry of tests/config/test.php, and
- * otherwise the module is expected in protected/modules/gdpr-tools.
+ * otherwise the module is expected in protected/modules/audit-log.
  * tests/bin/run-humhub-tests.sh prepares such an installation in Docker.
  */
 
@@ -21,7 +21,7 @@ $testRoot = dirname(__DIR__);
 // but the data providers of the tests already run while Codeception
 // loads the suite.
 spl_autoload_register(static function (string $class) use (&$testRoot): void {
-    $prefix = 'humhub\\modules\\gdprTools\\';
+    $prefix = 'humhub\\modules\\auditLog\\';
     if (str_starts_with($class, $prefix)) {
         $path = dirname($testRoot) . '/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
         if (is_file($path)) {

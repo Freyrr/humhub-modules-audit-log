@@ -1,6 +1,6 @@
 # Licence
 
-GDPR Tools is free software: you can redistribute it and/or modify
+Audit Log is free software: you can redistribute it and/or modify
 it under the terms of the **GNU Affero General Public License, version 3 or
 later** (SPDX identifier: `AGPL-3.0-or-later`), as published by the Free
 Software Foundation.

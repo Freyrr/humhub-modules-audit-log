@@ -7,15 +7,13 @@
 use humhub\components\Migration;
 
 /**
- * Drops the tables of the module. The export files on disk are removed by
- * the module before the tables go (Module::disable()).
+ * Drops the table of the module.
  */
 class uninstall extends Migration
 {
     public function up()
     {
-        $this->safeDropTable('gdpr_tools_export');
-        $this->safeDropTable('gdpr_tools_audit_event');
+        $this->safeDropTable('audit_log_event');
     }
 
     public function down()

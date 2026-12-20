@@ -4,17 +4,17 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace gdprTools\unit;
+namespace auditLog\unit;
 
-use gdprTools\GdprTestCase;
+use auditLog\AuditLogTestCase;
 use Yii;
 
 /**
- * The tables of the module take the collation of the "user" table of the
+ * The table of the module takes the collation of the "user" table of the
  * core (tests/bin/run-humhub-tests.sh changes the default of the database
  * before the module is enabled, so that this test means something).
  */
-class MigrationTest extends GdprTestCase
+class MigrationTest extends AuditLogTestCase
 {
     public function testTablesHaveTheCollationOfTheCore(): void
     {
@@ -25,7 +25,6 @@ class MigrationTest extends GdprTestCase
 
         $expected = $collation('{{%user}}');
         $this->assertNotSame('', $expected);
-        $this->assertSame($expected, $collation('{{%gdpr_tools_audit_event}}'));
-        $this->assertSame($expected, $collation('{{%gdpr_tools_export}}'));
+        $this->assertSame($expected, $collation('{{%audit_log_event}}'));
     }
 }

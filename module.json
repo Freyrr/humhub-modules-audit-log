@@ -1,31 +1,28 @@
 {
-    "id": "gdpr-tools",
-    "version": "1.0.1",
-    "name": "GDPR Tools — data export & audit log",
-    "description": "Keeps an audit log of the administrative actions in your community: who did what, when and on whom, with filters, CSV download and a retention you choose. Your users can also download their personal data as a ZIP, on their own or through an administrator. The log never records IP addresses, the content of posts or secret values.",
+    "id": "audit-log",
+    "version": "1.0.0",
+    "name": "Audit Log",
+    "description": "Keeps an audit log of the administrative actions in your community: who signed in, who created, approved, deactivated or deleted users, who removed content, changed memberships, settings and modules — when, and on whom. Filters, CSV download and a retention you choose. The log never records IP addresses, the content of posts or secret values.",
     "humhub": {
         "minVersion": "1.19"
     },
     "keywords": [
-        "gdpr",
-        "privacy",
-        "compliance",
         "audit",
         "audit log",
-        "data export",
-        "data portability",
+        "audit trail",
         "accountability",
-        "personal data",
+        "administration",
         "security",
-        "administration"
+        "compliance",
+        "privacy",
+        "log",
+        "history"
     ],
     "screenshots": [
         "resources/screenshots/audit-log.png",
-        "resources/screenshots/exports.png",
-        "resources/screenshots/your-data.png",
         "resources/screenshots/settings.png"
     ],
-    "homepage": "https://github.com/Freyrr/humhub-modules-gdpr-tools",
+    "homepage": "https://github.com/Freyrr/humhub-modules-audit-log",
     "authors": [
         {
             "name": "Tommaso Ferrara",

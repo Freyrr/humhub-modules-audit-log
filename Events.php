@@ -4,15 +4,14 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace humhub\modules\gdprTools;
+namespace humhub\modules\auditLog;
 
 use humhub\helpers\ControllerHelper;
 use humhub\modules\admin\widgets\AdminMenu;
 use humhub\modules\content\events\ContentStateEvent;
-use humhub\modules\gdprTools\services\Audit;
-use humhub\modules\gdprTools\services\Purge;
+use humhub\modules\auditLog\services\Audit;
+use humhub\modules\auditLog\services\Purge;
 use humhub\modules\ui\menu\MenuLink;
-use humhub\modules\user\widgets\AccountMenu;
 use Yii;
 use yii\base\Event;
 use yii\db\AfterSaveEvent;
@@ -42,7 +41,7 @@ class Events
         try {
             $body();
         } catch (\Throwable $e) {
-            Yii::error('Audit handler failed: ' . $e->getMessage(), 'gdpr-tools');
+            Yii::error('Audit handler failed: ' . $e->getMessage(), 'audit-log');
         }
     }
 
@@ -55,31 +54,12 @@ class Events
                 return;
             }
             $menu->addEntry(new MenuLink([
-                'id' => 'gdpr-tools',
-                'label' => Yii::t('GdprToolsModule.base', 'GDPR Tools'),
-                'url' => ['/gdpr-tools/admin/index'],
-                'icon' => 'user-secret',
+                'id' => 'audit-log',
+                'label' => Yii::t('AuditLogModule.base', 'Audit Log'),
+                'url' => ['/audit-log/admin/index'],
+                'icon' => 'history',
                 'sortOrder' => 970,
-                'isActive' => ControllerHelper::isActivePath('gdpr-tools', 'admin'),
-            ]));
-        });
-    }
-
-    public static function onAccountMenuInit(Event $event): void
-    {
-        self::guard(function () use ($event) {
-            $module = Yii::$app->getModule('gdpr-tools');
-            $menu = $event->sender;
-            if (!$menu instanceof AccountMenu || (int)$module->settings->get('exportEnabled', 1) !== 1) {
-                return;
-            }
-            $menu->addEntry(new MenuLink([
-                'id' => 'account-settings-gdpr-tools',
-                'label' => Yii::t('GdprToolsModule.base', 'Your data'),
-                'url' => ['/gdpr-tools/account/index'],
-                'icon' => 'download',
-                'sortOrder' => 400,
-                'isActive' => ControllerHelper::isActivePath('gdpr-tools', 'account'),
+                'isActive' => ControllerHelper::isActivePath('audit-log', 'admin'),
             ]));
         });
     }

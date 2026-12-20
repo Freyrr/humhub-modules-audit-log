@@ -6,16 +6,23 @@ here, do not contradict it without updating it.
 
 ## What this is
 
-A HumHub module (id `gdpr-tools`, namespace `humhub\modules\gdprTools`):
-self-service GDPR export of personal data + structured audit log of
-administrative actions. AGPL-3.0-or-later, HumHub >= 1.19.
+A HumHub module (id `audit-log`, namespace `humhub\modules\auditLog`):
+structured audit log of the administrative actions. AGPL-3.0-or-later,
+HumHub >= 1.19.
 
-**Status: 1.0.0 submitted to the Marketplace, 1.0.1 in preparation.** Audit recorder (`services/Audit`)
-wired to every capture point of DESIGN.md, export (`export/`, contributor
-registry, `jobs/BuildExport`, `services/Exports`), purge, administration
-(system administrators only), "Your data" in the account, console,
-translations (it, de). Codeception suites green on MariaDB 11 and MySQL
-8.4 (`tests/bin/run-humhub-tests.sh`, `DB_ENGINE=mysql`).
+**Status: 1.0.0 in preparation for the Marketplace.** It replaces GDPR
+Tools (never published): at the request of the Marketplace team the
+personal-data export was dropped (it belongs with the Legal Tools module of
+HumHub) and the audit log became a module of its own. The repository is the
+one of GDPR Tools, renamed: its history and its tags `v1.0.0`/`v1.0.1`
+(GDPR Tools) come before Audit Log 1.0.0. The releases of Audit Log are
+tagged `audit-log-vX.Y.Z` (`audit-log-v1.0.0` first): `v1.0.0` is taken.
+The version in `module.json` stays plain (`1.0.0`): the Marketplace reads
+it, not the tag.
+Audit recorder (`services/Audit`) wired to every capture point of
+DESIGN.md, purge, administration (system administrators only), console,
+translations (it, de). Codeception suites green on MariaDB 11 and MySQL 8.4
+(`tests/bin/run-humhub-tests.sh`, `DB_ENGINE=mysql`).
 
 ## Environment facts (Windows machine, use these paths)
 
@@ -46,7 +53,7 @@ translations (it, de). Codeception suites green on MariaDB 11 and MySQL
 - Comments and docblocks are prose that explains **why**, often with the
   facts verified in the core. No trivial comments, never remove existing
   ones
-- Table prefix `gdpr_tools_`, created with `humhub\components\Migration`
+- Table prefix `audit_log_`, created with `humhub\components\Migration`
   `safe*` methods, no explicit charset/collation options (see the comment
   in the initial migration — it matters)
 - Semantic honesty is the identity of this project: the module never
@@ -90,10 +97,17 @@ translations (it, de). Codeception suites green on MariaDB 11 and MySQL
 - Secrets are recognised by the name **and by the value**
   (`Audit::isSecret()`): `mailerDsn` and `oembedProviders` have innocent
   names
-- The path of `File::store->get()` is relative to the data mount since
-  HumHub 1.19: see `FilesContributor`
 - `AGENTS.md`, `tests/bin/` and `resources/screenshots/it/` are not in the
   Marketplace package
+- `Module::enable()` of the core registers the handlers and fires
+  `EVENT_AFTER_MODULE_ENABLE` **before** the migrations create the table:
+  `Audit::record()` skips silently when a write fails and its migration
+  (`Audit::INITIAL_MIGRATION`) is not in the `migration` table. Keep the
+  check on the failure path only, and keep the error when the migration is
+  recorded: a missing table of an installed module must stay loud. A new
+  migration that renames the table must keep this in mind
+- There is **no export of the personal data**: it was removed on purpose
+  (Legal Tools covers it). Do not bring it back
 - Failed logins are not recorded: no event exists in HumHub 1.19.
   Documented in DESIGN.md "Alternatives considered" — do not promise the
   feature without adding the hook design first
@@ -108,13 +122,14 @@ translations (it, de). Codeception suites green on MariaDB 11 and MySQL
   `live`, a fixture that cannot load) is the setup, not the code: run again
   before debugging. The runner waits for the database over TCP, checks the
   install before running and recreates containers that are incomplete or
-  mount the sibling module (the container names are shared)
+  mount another module. The containers are `audit-log-test-*`, apart from
+  the `ci-test-*` of the sibling modules
 - Update `docs/CHANGELOG.md` with every user-visible change
 
 ## What not to do
 
 - Do not write in tables of HumHub core or other modules — ever
-- Do not add features outside the declared scope (no consent management,
-  no automatic erasure in v1 — the scope is a deliberate decision,
-  documented in DESIGN.md)
+- Do not add features outside the declared scope (no data export, no
+  consent management, no automatic erasure — the scope is a deliberate
+  decision, documented in DESIGN.md)
 - Do not commit without being asked; never commit secrets

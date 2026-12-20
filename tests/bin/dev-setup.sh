@@ -1,21 +1,21 @@
 #!/bin/bash
 # Installs the development HumHub of tests/docker-compose.yml from scratch,
-# enables the module and fills it with demo users, audit rows and exports, for trying the
-# module by hand and for the marketplace screenshots
+# enables the module and fills it with demo users and audit rows, for trying
+# the module by hand and for the marketplace screenshots
 # (tests/bin/take-screenshots.py).
 #
 # Usage, from the module root:
 #   bash tests/bin/dev-setup.sh          # install (or reuse) and add demo data
 #   bash tests/bin/dev-setup.sh --reset  # drop the volumes and start over
 #
-# Open http://localhost:8084 and sign in with the account below. Local
+# Open http://localhost:8086 and sign in with the account below. Local
 # development data only.
 set -euo pipefail
 
 ADMIN_USER=admin
-ADMIN_PASS='Gdpr-Demo-2026!'
+ADMIN_PASS='Audit-Demo-2026!'
 ADMIN_MAIL=admin@example.com
-URL=http://localhost:8084
+URL=http://localhost:8086
 
 cd "$(dirname "$0")/../.."
 COMPOSE=(docker compose -f tests/docker-compose.yml)
@@ -36,15 +36,15 @@ if ! "${COMPOSE[@]}" exec -T db mariadb -uhumhub -phumhub humhub -e 'select 1 fr
     yii installer/create-admin-account "$ADMIN_USER" "$ADMIN_MAIL" "$ADMIN_PASS"
     yii installer/set-base-url "$URL"
 fi
-yii module/enable gdpr-tools
+yii module/enable audit-log
 
 # The demo data command lives in this repository (tests/bin) and is
 # registered only in this development container.
 "${COMPOSE[@]}" exec -T humhub sh -c 'cat > /opt/humhub/protected/config/console.php <<EOF
 <?php
-require_once "/data/modules-custom/gdpr-tools/tests/bin/DemoDataController.php";
-return ["controllerMap" => ["gdpr-tools-demo" => ["class" => "gdprTools\\\\dev\\\\DemoDataController"]]];
+require_once "/data/modules-custom/audit-log/tests/bin/DemoDataController.php";
+return ["controllerMap" => ["audit-log-demo" => ["class" => "auditLog\\\\dev\\\\DemoDataController"]]];
 EOF'
-yii gdpr-tools-demo --interactive=0
+yii audit-log-demo --interactive=0
 
 echo "Ready: $URL ($ADMIN_USER)"

@@ -20,7 +20,7 @@ from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 
-BASE = 'http://localhost:8084'
+BASE = 'http://localhost:8086'
 REPO = Path(__file__).resolve().parents[2]
 SETUP = (REPO / 'tests' / 'bin' / 'dev-setup.sh').read_text(encoding='utf-8')
 USER = re.search(r"^ADMIN_USER=(\S+)", SETUP, re.M).group(1)
@@ -30,20 +30,17 @@ COMPOSE = ['docker', 'compose', '-f', 'tests/docker-compose.yml', 'exec', '-T', 
 CHROME = r'C:\Program Files\Google\Chrome\Application\chrome.exe'
 OUT = REPO / 'resources' / 'screenshots'
 
-# Screenshot name: page of the module. The account page has no admin menu
-# and no tabs of the module: it is checked on its own panel.
+# Screenshot name: page of the module.
 SHOTS = {
-    'audit-log': '/gdpr-tools/admin/index',
-    'exports': '/gdpr-tools/admin/exports',
-    'settings': '/gdpr-tools/admin/settings',
+    'audit-log': '/audit-log/admin/index',
+    'settings': '/audit-log/admin/settings',
 }
-ACCOUNT_SHOT = ('your-data', '/gdpr-tools/account/index')
 # Checked on every page: the "html lang" attribute, the Users entry of the
 # admin menu of HumHub (translated by HumHub) and the first tab of the module
 # (translated by the module).
 LANGS = {
-    'en': {'chrome': 'en-US', 'html': 'en', 'admin_users': 'Users', 'tab': 'Audit log', 'account': 'What the export contains', 'out': OUT},
-    'it': {'chrome': 'it-IT', 'html': 'it', 'admin_users': 'Utenti', 'tab': 'Registro di audit', 'account': "Cosa contiene l'export", 'out': OUT / 'it'},
+    'en': {'chrome': 'en-US', 'html': 'en', 'admin_users': 'Users', 'tab': 'Audit log', 'out': OUT},
+    'it': {'chrome': 'it-IT', 'html': 'it', 'admin_users': 'Utenti', 'tab': 'Registro di audit', 'out': OUT / 'it'},
 }
 
 
@@ -103,17 +100,9 @@ def run(lang):
             html, users, tabs = check_language(d, lang)
             if name == 'audit-log':
                 print(lang, 'html lang:', html, '| admin menu:', users, '| tabs:', tabs)
-                if not d.find_elements(By.CSS_SELECTOR, '#gdpr-tools-audit tbody tr td.text-nowrap'):
+                if not d.find_elements(By.CSS_SELECTOR, '#audit-log-rows tbody tr td.text-nowrap'):
                     raise RuntimeError('No audit rows on the page')
-            # The audit log is a long page: its first screen tells it all.
-            shoot(d, str(cfg['out'] / f'{name}.png'), full=name != 'audit-log')
-
-        name, url = ACCOUNT_SHOT
-        d.get(BASE + url)
-        time.sleep(3)
-        if cfg['account'] not in d.find_element(By.ID, 'gdpr-tools-account').text:
-            raise RuntimeError(f'Language check failed for {lang} on the account page')
-        shoot(d, str(cfg['out'] / f'{name}.png'))
+            shoot(d, str(cfg['out'] / f'{name}.png'))
     finally:
         d.quit()
 

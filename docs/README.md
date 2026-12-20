@@ -1,14 +1,12 @@
-# GDPR Tools
+# Audit Log
 
-An audit log for the administrators of your community, and the personal data
-of each user in one download.
+An audit log for the administrators of your community: who did what, when
+and on whom.
 
 ## Why this module
 
 When somebody asks who deleted a post, who changed a setting or who removed a
-member, HumHub has no record to look at. And when a user asks for their
-personal data, somebody has to collect it by hand. This module answers both
-questions.
+member, HumHub has no record to look at. This module keeps one.
 
 ## Features
 
@@ -17,25 +15,20 @@ questions.
   memberships, settings and modules.
 - **Impersonation**: what an administrator does while impersonating a user is
   recorded under the name of the administrator.
+- **Deleted spaces stay readable**: the memberships and contents that go with
+  a deleted space are folded under its row, and one click opens them.
 - **Filters and CSV** for the log, and a retention you choose: older entries
   are deleted every day.
-- **Data export**: users download their profile, posts, comments, likes,
-  files, spaces, friends, account settings, the private messages they wrote
-  and the log entries about them, as a ZIP with a readable page and JSON
-  files.
-- **Requests by letter or mail**: an administrator can prepare the export for
-  a user.
 - **Careful with what it records**: no IP addresses, no content of posts, no
   secret values.
-- **Access**: only system administrators see the log. Each of the two parts
-  can be switched off.
-- Other modules can add their data to the export.
+- **Access**: only system administrators see the log.
 - English, Italian and German.
 
 ## Documentation
 
-- Manual: the log, the export, the settings, the console
+- Manual (`docs/MANUAL.md`): the log, the settings, the console
 - Design (`docs/DESIGN.md`): how the module works and why
-- Developer documentation: tests and development environment
-- Changelog
-- Licence: AGPL-3.0-or-later
+- Developer documentation (`docs/DEVELOPER.md`): tests and development
+  environment
+- Changelog (`docs/CHANGELOG.md`)
+- Licence (`docs/LICENCE.md`): AGPL-3.0-or-later

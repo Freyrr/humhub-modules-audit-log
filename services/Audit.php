@@ -4,14 +4,14 @@
  * @license AGPL-3.0-or-later
  */
 
-namespace humhub\modules\gdprTools\services;
+namespace humhub\modules\auditLog\services;
 
 use humhub\models\Setting;
 use humhub\modules\content\models\Content;
 use humhub\modules\content\models\ContentContainer;
 use humhub\modules\content\models\ContentContainerSetting;
-use humhub\modules\gdprTools\models\AuditEvent;
-use humhub\modules\gdprTools\Module;
+use humhub\modules\auditLog\models\AuditEvent;
+use humhub\modules\auditLog\Module;
 use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\jobs\DeleteUser;
@@ -21,6 +21,7 @@ use Throwable;
 use Yii;
 use yii\base\Event;
 use yii\db\Expression;
+use yii\db\Query;
 
 /**
  * Records the audit trail.
@@ -55,7 +56,13 @@ class Audit
     public const SECRET_PATTERNS = ['password', 'passwd', 'secret', 'token', 'key', 'private', 'credential', 'salt', 'hash', 'dsn'];
 
     /** The session key that remembers who impersonates, to see the end of it. */
-    private const SESSION_IMPERSONATOR = 'gdpr-tools.impersonator';
+    private const SESSION_IMPERSONATOR = 'audit-log.impersonator';
+
+    /**
+     * The migration that creates the table of the module, as HumHub records
+     * it in its "migration" table (see isInstalled()).
+     */
+    public const INITIAL_MIGRATION = 'm261220_000000_audit_log_initial';
 
     /** Longest value of a setting copied into a row. */
     public const VALUE_MAX = 200;
@@ -63,12 +70,20 @@ class Audit
     /**
      * The modules whose settings are the state of the module itself, never
      * an administrative choice, even in a web request: recording them would
-     * be the noise of docs/DESIGN.md. The state of gdpr-tools is listed so
+     * be the noise of docs/DESIGN.md. The state of audit-log is listed so
      * that the module never audits its own bookkeeping.
+     *
+     * system.rev.signature is the cache buster of the core
+     * (components\bootstrap\SystemRevision): a random value written again
+     * at every module enabled or disabled and at every theme activated. The
+     * decision is the row of the module; the signature is its echo.
+     * themeParents is the lookup cache of the theme (components\Theme): the
+     * core deletes it at every module enabled (ModuleManager) and the first
+     * page that needs it writes it back.
      */
     public const STATE_SETTINGS = [
-        'gdpr-tools' => ['lastPurgeAt'],
-        'base' => ['cronLastRun', 'cronLastHourlyRun', 'cronLastDailyRun', 'lastVersionNotify'],
+        'audit-log' => ['lastPurgeAt'],
+        'base' => ['cronLastRun', 'cronLastHourlyRun', 'cronLastDailyRun', 'lastVersionNotify', 'system.rev.signature', 'themeParents'],
         // Group::getAdminGroupId() stores the id it looked up, on the first
         // read: a cache, written in whatever request asks first.
         'user' => ['group.adminGroupId'],
@@ -151,16 +166,47 @@ class Audit
             $row->subject_label = mb_substr($label, 0, 255);
             $row->details = $details === [] ? null : json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
             if (!$row->save(false)) {
-                Yii::error('Audit row not saved: ' . $category . '.' . $action, 'gdpr-tools');
+                Yii::error('Audit row not saved: ' . $category . '.' . $action, 'audit-log');
 
                 return null;
             }
 
             return (int)$row->id;
         } catch (Throwable $e) {
-            Yii::error('Audit failed (' . $category . '.' . $action . '): ' . $e->getMessage(), 'gdpr-tools');
+            if (!self::isInstalled()) {
+                // The module is being enabled, or has just been disabled: no
+                // table, and nothing to report. Module::enable() of the core
+                // registers the handlers and fires EVENT_AFTER_MODULE_ENABLE
+                // (ModuleService::enable()) BEFORE MigrationService::migrateUp()
+                // creates the table, and the settings the core writes in
+                // between would each log "Audit failed ... The table does not
+                // exist" — an error that is no error. Checked only here, on
+                // the failure: the rows written normally cost no query more.
+                return null;
+            }
+            Yii::error('Audit failed (' . $category . '.' . $action . '): ' . $e->getMessage(), 'audit-log');
 
             return null;
+        }
+    }
+
+    /**
+     * Whether the table of the module has been created: its migration is
+     * recorded. MigrationService::uninstall() removes the record when the
+     * module is disabled, so the request that disables it is "not
+     * installed" too once the table is gone.
+     *
+     * A table that is missing while its migration is recorded is a broken
+     * install, and that must stay loud: the module degrades with an error
+     * in the log, never silently. When the question itself cannot be
+     * answered, the answer is "installed", for the same reason.
+     */
+    public static function isInstalled(): bool
+    {
+        try {
+            return (new Query())->from('{{%migration}}')->where(['version' => self::INITIAL_MIGRATION])->exists();
+        } catch (Throwable) {
+            return true;
         }
     }
 
@@ -450,7 +496,7 @@ class Audit
                 );
             }
         } catch (Throwable $e) {
-            Yii::error('Audit cascade not marked (' . $cause . '): ' . $e->getMessage(), 'gdpr-tools');
+            Yii::error('Audit cascade not marked (' . $cause . '): ' . $e->getMessage(), 'audit-log');
         }
     }
 
@@ -491,9 +537,10 @@ class Audit
     public static function moduleChanged(string $action, $event): void
     {
         $moduleId = $event instanceof Event && property_exists($event, 'moduleId') ? (string)$event->moduleId : '';
-        if ($moduleId === '' || $moduleId === 'gdpr-tools') {
-            // The disabling of this module drops its own tables: there is
-            // nowhere to write the row, and the trail is gone with it.
+        if ($moduleId === '' || $moduleId === 'audit-log') {
+            // The disabling of this module drops its own table: there is
+            // nowhere to write the row, and the trail is gone with it. Its
+            // enabling comes before the table exists (see record()).
             return;
         }
         self::record('module', $action, ['module', $moduleId, $moduleId]);
@@ -596,7 +643,7 @@ class Audit
     private static function isEnabled(): bool
     {
         /** @var Module|null $module */
-        $module = Yii::$app->getModule('gdpr-tools');
+        $module = Yii::$app->getModule('audit-log');
 
         return $module !== null && (int)$module->settings->get('auditEnabled', 1) === 1;
     }
