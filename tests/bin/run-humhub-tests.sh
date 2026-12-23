@@ -8,6 +8,10 @@
 # Usage, from the module root:
 #   bash tests/bin/run-humhub-tests.sh [unit|functional] [--keep]
 #   DB_ENGINE=mysql bash tests/bin/run-humhub-tests.sh unit
+#   HUMHUB_IMAGE=humhub/humhub:1.19.0 bash tests/bin/run-humhub-tests.sh unit
+#
+# HUMHUB_IMAGE picks the version of HumHub; tests/bin/run-humhub-matrix.sh
+# runs every supported version and the upgrade tests.
 #
 # Run one suite at a time: parallel runs share the same database.
 #
@@ -33,17 +37,19 @@ else
 fi
 
 # Containers left by another run are reused only when they serve this
-# module and their install is complete: a run stopped during the setup
-# leaves a half installed database whose tests all fail on missing tables.
+# module, run the version of HumHub asked for, and their install is
+# complete: a run stopped during the setup leaves a half installed database
+# whose tests all fail on missing tables.
 # The names carry the id of the module, so that the sibling modules of the
 # author (their runners use ci-test-*) never take these containers.
 installed() {
-    docker exec "$APP" sh -c 'test -d /opt/humhub/protected/modules/audit-log/tests' > /dev/null 2>&1 \
+    [ "$(docker inspect -f '{{.Config.Image}}' "$APP" 2>/dev/null)" = "$IMAGE" ] \
+        && docker exec "$APP" sh -c 'test -d /opt/humhub/protected/modules/audit-log/tests' > /dev/null 2>&1 \
         && docker exec "$DB" "$DB_CLI" -h127.0.0.1 -uroot -proot humhub_test \
             -e "SELECT 1 FROM live LIMIT 1; SELECT 1 FROM module_enabled WHERE module_id='audit-log'" 2>/dev/null | grep -q 1
 }
 if docker inspect "$DB" > /dev/null 2>&1 && ! installed; then
-    echo "Containers $DB/$APP are incomplete or serve another module: recreating them." >&2
+    echo "Containers $DB/$APP are incomplete, serve another module or another HumHub: recreating them." >&2
     docker rm -f "$APP" "$DB" > /dev/null 2>&1 || true
 fi
 

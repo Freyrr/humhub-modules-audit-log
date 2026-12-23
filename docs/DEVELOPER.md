@@ -29,7 +29,43 @@ database. The containers are named `audit-log-test-db-<engine>` and
 | `unit/MigrationTest` | The collation of the table |
 | `unit/AuditTest` | What is recorded and what is not, secrets, impersonation, the rows that go with a deleted space, no error while the module is enabled, a missing table is logged |
 | `unit/PurgeTest` | The retention, also with the recording switched off |
+| `unit/CoreContractTest` | What the module takes for granted in HumHub: the tables and columns it reads, the classes, constants and methods it uses, and every capture point exercised through the core, so that an event the core stops triggering fails a test instead of silencing the log |
 | `functional/AdminCest` | The pages and the access rights |
+
+## New versions of HumHub and updates of the module
+
+`HUMHUB_IMAGE` runs the suites on another version of HumHub:
+
+```
+HUMHUB_IMAGE=humhub/humhub:1.19.0 bash tests/bin/run-humhub-tests.sh unit
+```
+
+The upgrade test installs the previous release of the module (by default
+the latest tag `audit-log-v*`), writes audit rows and settings, updates
+the files to the working tree, runs the migrations as an update does
+(`migrate/up --includeModuleMigrations=1`), and checks that every
+migration is recorded, the rows and the settings are intact byte for byte,
+nothing was logged as an error or a warning, and the suites pass on the
+updated database. `FROM_HUMHUB` and `TO_HUMHUB` update HumHub too:
+
+```
+bash tests/bin/run-humhub-upgrade.sh
+FROM_HUMHUB=1.19.0 TO_HUMHUB=1.19.6 FROM_MODULE=working bash tests/bin/run-humhub-upgrade.sh
+```
+
+The matrix runs everything: the suites on every version of
+`HUMHUB_VERSIONS` (by default the oldest version the module accepts, the
+one it was released on and the latest) and both engines, and the upgrade
+tests. Run it before every release, and when a new version of HumHub comes
+out, adding it to the list:
+
+```
+bash tests/bin/run-humhub-matrix.sh
+HUMHUB_VERSIONS="1.19.6 1.20.0" bash tests/bin/run-humhub-matrix.sh
+```
+
+It takes a while: each run installs HumHub from scratch. The logs are in
+`tests/docker/matrix/`, a summary at the end.
 
 ## Development environment
 

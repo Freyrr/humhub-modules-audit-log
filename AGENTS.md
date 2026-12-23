@@ -125,6 +125,17 @@ translations (it, de). Codeception suites green on MariaDB 11 and MySQL 8.4
   mount another module. The containers are `audit-log-test-*`, apart from
   the `ci-test-*` of the sibling modules
 - Update `docs/CHANGELOG.md` with every user-visible change
+- **Every release after 1.0.0 upgrades an installation in production.**
+  Never edit a migration that is already in a published version: add a new
+  one. Keep the setting names and the meaning of the stored values, or
+  convert them in that migration. Test the upgrade too, not only a fresh
+  install: `bash tests/bin/run-humhub-upgrade.sh` does it from the latest
+  `audit-log-v*` tag. Before a release run `bash tests/bin/run-humhub-matrix.sh`
+  (every supported HumHub version, both engines, the upgrade tests)
+- **A new HumHub version**: add it to `HUMHUB_VERSIONS` of the matrix.
+  `unit/CoreContractTest` lists what the module needs from the core (tables,
+  columns, classes, constants, methods) and exercises every capture point:
+  when the module starts to use something new of the core, add it there
 
 ## What not to do
 
