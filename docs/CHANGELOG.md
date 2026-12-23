@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1 (December 23, 2026)
+
+No change in the behaviour of the module: an update from 1.0.0 changes
+nothing in the database and keeps the log and the settings as they are.
+
+- Tests against the core of HumHub: the tables and columns the module
+  reads, the classes and methods it uses, and every event it listens to,
+  exercised through HumHub itself. A new version of HumHub that stops
+  sending an event now fails a test instead of leaving the log silent.
+- Checked on HumHub 1.19.0, 1.19.5 and 1.19.6, on MariaDB 11 and MySQL
+  8.4, and on the update from 1.0.0 (the developer documentation, in
+  `docs/DEVELOPER.md`, explains how to run the checks).
+
 ## 1.0.0 (December 20, 2026)
 
 First release. Audit Log is the audit log of GDPR Tools 1.0.1, never
