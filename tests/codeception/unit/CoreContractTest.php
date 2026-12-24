@@ -32,7 +32,8 @@ use Yii;
  * through the API of the core, as an administrator would use it, and must
  * leave its row. AuditTest covers the others in depth (status, soft
  * deletion, deletion request, content state, settings, impersonation,
- * deleted spaces); together they cover every event of config.php.
+ * deleted spaces), ReviewTest the groups, the permissions and the
+ * passwords; together they cover every event of config.php.
  */
 class CoreContractTest extends AuditLogTestCase
 {
@@ -50,6 +51,12 @@ class CoreContractTest extends AuditLogTestCase
         'space_membership' => ['space_id', 'user_id', 'status', 'group_id'],
         'setting' => ['name', 'value', 'module_id'],
         'contentcontainer_setting' => ['module_id', 'contentcontainer_id', 'name', 'value'],
+        'group' => ['id', 'name', 'is_admin_group'],
+        'group_user' => ['user_id', 'group_id', 'is_group_manager'],
+        'group_permission' => ['permission_id', 'group_id', 'module_id', 'state'],
+        'contentcontainer_permission' => ['permission_id', 'contentcontainer_id', 'group_id', 'module_id', 'state'],
+        'contentcontainer_default_permission' => ['permission_id', 'contentcontainer_class', 'group_id', 'module_id', 'state'],
+        'user_password' => ['id', 'user_id'],
         // Audit::isInstalled() reads the migration of the module there.
         'migration' => ['version'],
     ];
@@ -90,7 +97,16 @@ class CoreContractTest extends AuditLogTestCase
         ],
         \humhub\modules\space\models\Membership::class => [
             'constants' => ['STATUS_MEMBER', 'STATUS_INVITED', 'STATUS_APPLICANT'],
+            'methods' => ['updateLastVisit'],
         ],
+        \humhub\modules\user\models\Group::class => ['methods' => ['addUser', 'removeUser']],
+        \humhub\modules\user\models\GroupUser::class => [],
+        \humhub\modules\user\models\GroupPermission::class => [],
+        \humhub\modules\content\models\ContentContainerPermission::class => [],
+        \humhub\modules\content\models\ContentContainerDefaultPermission::class => [],
+        \humhub\libs\BasePermission::class => ['constants' => ['STATE_DEFAULT', 'STATE_ALLOW', 'STATE_DENY']],
+        \humhub\modules\user\components\PermissionManager::class => ['methods' => ['setGroupState']],
+        \humhub\modules\user\models\Password::class => ['methods' => ['setPassword']],
         ModuleManager::class => ['constants' => ['EVENT_AFTER_MODULE_ENABLE', 'EVENT_AFTER_MODULE_DISABLE']],
         ModuleEvent::class => ['properties' => ['moduleId', 'module']],
         CronController::class => ['constants' => ['EVENT_ON_DAILY_RUN']],

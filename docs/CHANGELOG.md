@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.0.2 (December 24, 2026)
+
+Answers the review of 1.0.1 on the Marketplace. The update from 1.0.0 or
+1.0.1 changes nothing in the database; the rows already written stay as
+they are.
+
+- Fixed: saving a settings page without changing anything recorded every
+  setting of the form as "changed" under the name of the administrator.
+  HumHub triggers its update event also when nothing was modified: now
+  only a value that really changed is recorded. "Flush Caches" no longer
+  records a change of theme: HumHub writes again the theme in use.
+- Fixed: every request to the REST API with a token or a password was
+  recorded as a sign-in. Those requests are authenticated one by one, no
+  session is opened: they are no longer recorded.
+- Fixed: users deleted with their contributions kept were shown as
+  "deleted (recoverable)"; HumHub anonymises them and they cannot be
+  restored. They are now "deleted, contributions kept". Contents in the
+  trash stay "deleted (recoverable)".
+- Faster: the update of a membership that HumHub writes at every visit of
+  a space no longer reads the user before knowing there is something to
+  record.
+- New: the groups of users — members added and removed, made group
+  managers, groups created and deleted. Rows of the administrators group
+  say `administrators: true`: that is how a user becomes a system
+  administrator.
+- New: permissions changed, of the groups, of the roles in the spaces and
+  the defaults of all spaces and profiles.
+- New: passwords changed, by the user, by an administrator or through the
+  "forgotten password" link — only the fact, never anything of the
+  password.
+- Documentation: the README says that the names of deleted users stay in
+  the log until the retention ends; "no secret values" became "the known
+  secret settings are masked", which is what the module can promise; the
+  manual lists what is still not recorded. New screenshot.
+
 ## 1.0.1 (December 23, 2026)
 
 No change in the behaviour of the module: an update from 1.0.0 changes

@@ -11,8 +11,9 @@ member, HumHub has no record to look at. This module keeps one.
 ## Features
 
 - **Audit log**: who did what, when and on whom. Sign-ins, users created,
-  approved, deactivated and deleted, content removed and restored, spaces,
-  memberships, settings and modules.
+  approved, deactivated and deleted, passwords changed, content removed and
+  restored, spaces, memberships, groups (who became a system
+  administrator), permissions, settings and modules.
 - **Impersonation**: what an administrator does while impersonating a user is
   recorded under the name of the administrator.
 - **Deleted spaces stay readable**: the memberships and contents that go with
@@ -20,7 +21,12 @@ member, HumHub has no record to look at. This module keeps one.
 - **Filters and CSV** for the log, and a retention you choose: older entries
   are deleted every day.
 - **Careful with what it records**: no IP addresses, no content of posts, no
-  secret values.
+  passwords; the settings recognised as secrets, by their name or by what
+  their value carries, are recorded as changed, without their value.
+- **Names outlive the users**: when a user is deleted, the entries that
+  name them keep the name until their retention ends — an audit log that
+  forgets who did something when they leave is no audit log. Mention it in
+  your records of processing.
 - **Access**: only system administrators see the log.
 - English, Italian and German.
 

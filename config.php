@@ -8,11 +8,17 @@ use humhub\commands\CronController;
 use humhub\components\ModuleManager;
 use humhub\modules\admin\widgets\AdminMenu;
 use humhub\modules\content\models\Content;
+use humhub\modules\content\models\ContentContainerDefaultPermission;
+use humhub\modules\content\models\ContentContainerPermission;
 use humhub\modules\auditLog\Events;
 use humhub\modules\auditLog\Module;
 use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\components\User as HumHubWebUser;
+use humhub\modules\user\models\Group;
+use humhub\modules\user\models\GroupPermission;
+use humhub\modules\user\models\GroupUser;
+use humhub\modules\user\models\Password;
 use humhub\modules\user\models\User;
 use yii\base\Controller;
 use yii\db\ActiveRecord;
@@ -136,6 +142,88 @@ return [
             'class' => Membership::class,
             'event' => ActiveRecord::EVENT_AFTER_DELETE,
             'callback' => [Events::class, 'onMembershipDelete'],
+        ],
+        [
+            // Groups of users: members added, removed, made managers. The
+            // administrators group makes the system administrators.
+            'class' => GroupUser::class,
+            'event' => ActiveRecord::EVENT_AFTER_INSERT,
+            'callback' => [Events::class, 'onGroupUserInsert'],
+        ],
+        [
+            'class' => GroupUser::class,
+            'event' => ActiveRecord::EVENT_AFTER_UPDATE,
+            'callback' => [Events::class, 'onGroupUserUpdate'],
+        ],
+        [
+            'class' => GroupUser::class,
+            'event' => ActiveRecord::EVENT_AFTER_DELETE,
+            'callback' => [Events::class, 'onGroupUserDelete'],
+        ],
+        [
+            'class' => Group::class,
+            'event' => ActiveRecord::EVENT_AFTER_INSERT,
+            'callback' => [Events::class, 'onGroupInsert'],
+        ],
+        [
+            'class' => Group::class,
+            'event' => ActiveRecord::EVENT_AFTER_DELETE,
+            'callback' => [Events::class, 'onGroupDelete'],
+        ],
+        [
+            // Permissions: of the groups of users, of the roles in a space
+            // and the defaults of all the spaces and profiles. The core
+            // stores no row for the default state: insert and delete are
+            // changes too (PermissionManager::setGroupState()).
+            'class' => GroupPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_INSERT,
+            'callback' => [Events::class, 'onPermissionInsert'],
+        ],
+        [
+            'class' => GroupPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_UPDATE,
+            'callback' => [Events::class, 'onPermissionUpdate'],
+        ],
+        [
+            'class' => GroupPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_DELETE,
+            'callback' => [Events::class, 'onPermissionDelete'],
+        ],
+        [
+            'class' => ContentContainerPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_INSERT,
+            'callback' => [Events::class, 'onPermissionInsert'],
+        ],
+        [
+            'class' => ContentContainerPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_UPDATE,
+            'callback' => [Events::class, 'onPermissionUpdate'],
+        ],
+        [
+            'class' => ContentContainerPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_DELETE,
+            'callback' => [Events::class, 'onPermissionDelete'],
+        ],
+        [
+            'class' => ContentContainerDefaultPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_INSERT,
+            'callback' => [Events::class, 'onPermissionInsert'],
+        ],
+        [
+            'class' => ContentContainerDefaultPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_UPDATE,
+            'callback' => [Events::class, 'onPermissionUpdate'],
+        ],
+        [
+            'class' => ContentContainerDefaultPermission::class,
+            'event' => ActiveRecord::EVENT_AFTER_DELETE,
+            'callback' => [Events::class, 'onPermissionDelete'],
+        ],
+        [
+            // Passwords: one new row per change, never updated.
+            'class' => Password::class,
+            'event' => ActiveRecord::EVENT_AFTER_INSERT,
+            'callback' => [Events::class, 'onPasswordInsert'],
         ],
         [
             // Settings: recorded only in web requests, where a change is

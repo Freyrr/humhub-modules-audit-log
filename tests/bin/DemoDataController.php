@@ -60,6 +60,9 @@ class DemoDataController extends Controller
         $add($now - 18 * 86400, 'user', 'approved', $admin, $adminLabel, Audit::SOURCE_WEB, $userSubject($users[4]), ['status' => ['from' => 'need_approval', 'to' => 'enabled']]);
         $add($now - 15 * 86400, 'settings', 'changed', $admin, $adminLabel, Audit::SOURCE_WEB, ['setting', 'user.auth.needApproval', 'user.auth.needApproval'], ['value' => '1']);
         $add($now - 14 * 86400, 'settings', 'changed', $admin, $adminLabel, Audit::SOURCE_WEB, ['setting', 'base.mailerPassword', 'base.mailerPassword'], ['value' => '(secret, not recorded)']);
+        $add($now - 13 * 86400, 'group', 'added', $admin, $adminLabel, Audit::SOURCE_WEB, ['group', '1', 'Administrator'], ['user' => $users[0]->displayName . ' (' . $users[0]->username . ')', 'administrators' => true]);
+        $add($now - 11 * 86400, 'permission', 'changed', $admin, $adminLabel, Audit::SOURCE_WEB, ['group', '2', 'Users'], ['permission' => 'space.create_public_space', 'state' => ['from' => 'default', 'to' => 'deny']]);
+        $add($now - 10 * 86400, 'user', 'password_changed', null, '', Audit::SOURCE_WEB, $userSubject($users[3]));
         $add($now - 12 * 86400, 'module', 'enabled', $admin, $adminLabel, Audit::SOURCE_WEB, ['module', 'wiki', 'wiki']);
         $add($now - 9 * 86400, 'membership', 'role_changed', $admin, $adminLabel, Audit::SOURCE_WEB, ['space', '1', 'Welcome Space'], ['user' => $users[1]->displayName, 'role' => ['from' => 'member', 'to' => 'moderator']]);
         $add($now - 7 * 86400, 'content', 'soft_deleted', $admin, $adminLabel, Audit::SOURCE_WEB, ['content', '42', 'post #17'], ['author' => $users[3]->displayName, 'container' => 'space #1']);

@@ -66,6 +66,8 @@ class AuditEvent extends ActiveRecord
             'content' => Yii::t('AuditLogModule.base', 'Content'),
             'space' => Yii::t('AuditLogModule.base', 'Spaces'),
             'membership' => Yii::t('AuditLogModule.base', 'Memberships'),
+            'group' => Yii::t('AuditLogModule.base', 'Groups'),
+            'permission' => Yii::t('AuditLogModule.base', 'Permissions'),
             'settings' => Yii::t('AuditLogModule.base', 'Settings'),
             'module' => Yii::t('AuditLogModule.base', 'Modules'),
             'audit' => Yii::t('AuditLogModule.base', 'Audit log'),
@@ -123,7 +125,13 @@ class AuditEvent extends ActiveRecord
             'enabled' => Yii::t('AuditLogModule.base', 'enabled'),
             'disabled' => Yii::t('AuditLogModule.base', 'disabled'),
             'deactivated' => Yii::t('AuditLogModule.base', 'deactivated'),
-            'soft_deleted' => Yii::t('AuditLogModule.base', 'deleted (recoverable)'),
+            // A soft-deleted content is in the trash and can be restored; a
+            // soft-deleted user cannot: the account is anonymised and only
+            // the contributions stay (User::softDelete()).
+            'soft_deleted' => $this->category === 'user'
+                ? Yii::t('AuditLogModule.base', 'deleted, contributions kept')
+                : Yii::t('AuditLogModule.base', 'deleted (recoverable)'),
+            'password_changed' => Yii::t('AuditLogModule.base', 'password changed'),
             'deleted' => Yii::t('AuditLogModule.base', 'deleted'),
             'deletion_requested' => Yii::t('AuditLogModule.base', 'deletion requested'),
             'impersonation_started' => Yii::t('AuditLogModule.base', 'impersonation started'),
@@ -155,6 +163,8 @@ class AuditEvent extends ActiveRecord
             'content' => Yii::t('AuditLogModule.base', 'content'),
             'membership' => Yii::t('AuditLogModule.base', 'membership'),
             'module' => Yii::t('AuditLogModule.base', 'module'),
+            'group' => Yii::t('AuditLogModule.base', 'group'),
+            'permission_default' => Yii::t('AuditLogModule.base', 'default permissions'),
             'setting' => Yii::t('AuditLogModule.base', 'setting'),
             'container_setting' => Yii::t('AuditLogModule.base', 'setting'),
         ];

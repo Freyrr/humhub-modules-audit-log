@@ -6,9 +6,12 @@
 
 namespace humhub\modules\auditLog\services;
 
+use humhub\libs\BasePermission;
 use humhub\models\Setting;
 use humhub\modules\content\models\Content;
 use humhub\modules\content\models\ContentContainer;
+use humhub\modules\content\models\ContentContainerDefaultPermission;
+use humhub\modules\content\models\ContentContainerPermission;
 use humhub\modules\content\models\ContentContainerSetting;
 use humhub\modules\auditLog\models\AuditEvent;
 use humhub\modules\auditLog\Module;
@@ -16,6 +19,10 @@ use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\jobs\DeleteUser;
 use humhub\modules\user\jobs\SoftDeleteUser;
+use humhub\modules\user\models\Group;
+use humhub\modules\user\models\GroupPermission;
+use humhub\modules\user\models\GroupUser;
+use humhub\modules\user\models\Password;
 use humhub\modules\user\models\User;
 use Throwable;
 use Yii;
@@ -34,8 +41,9 @@ use yii\db\Query;
  *    here and written to the Yii log — a broken audit table must not take
  *    a sign-in, a deletion or a settings page down with it;
  * 2. nothing sensitive is recorded: no IP addresses, no content of the
- *    posts, no secret values — the row says who did what, not what the
- *    content was (see docs/DESIGN.md).
+ *    posts, no password; the values of the settings recognised as secrets
+ *    (by their name or by what the value carries) are masked — the row
+ *    says who did what, not what the content was (see docs/DESIGN.md).
  */
 class Audit
 {
@@ -443,7 +451,12 @@ class Audit
         if (!$membership instanceof Membership) {
             return;
         }
-        $details = ['user' => self::userLabel((int)$membership->user_id)];
+        // Every page of a space saves the membership of the visitor
+        // (SpaceController::updateLastVisit() → Membership::update() of
+        // last_visit, which triggers the update event): this runs on every
+        // space page view, so nothing is read before it is known that the
+        // update is a fact — two array lookups, no query.
+        $details = [];
         $action = null;
         if (array_key_exists('group_id', $changed) && (string)$changed['group_id'] !== (string)$membership->group_id) {
             $details['role'] = ['from' => (string)$changed['group_id'], 'to' => (string)$membership->group_id];
@@ -454,7 +467,7 @@ class Audit
             $action = 'joined';
         }
         if ($action !== null) {
-            self::record('membership', $action, self::membershipSubject($membership), $details);
+            self::record('membership', $action, self::membershipSubject($membership), ['user' => self::userLabel((int)$membership->user_id)] + $details);
         }
     }
 
@@ -515,11 +528,16 @@ class Audit
         if (!self::isAuditedSetting($setting)) {
             return;
         }
-        // An update that did not change the value is no fact.
-        if ($changed !== [] && !array_key_exists('value', $changed)) {
+        // A write that did not change the value is no fact. The core saves
+        // every setting of a form, changed or not (BaseSettingsManager::set()
+        // calls save() on the record it found), and yii saves nothing then
+        // but still triggers the update event, with no changed attribute
+        // (BaseActiveRecord::updateInternal()). An insert always carries the
+        // value, with null as the old one.
+        if (!array_key_exists('value', $changed) || (string)$changed['value'] === (string)$setting->value) {
             return;
         }
-        if (array_key_exists('value', $changed) && (string)$changed['value'] === (string)$setting->value) {
+        if (self::isActiveThemeWrittenAgain($setting)) {
             return;
         }
         self::record('settings', 'changed', self::settingSubject($setting), [
@@ -527,11 +545,166 @@ class Audit
         ]);
     }
 
+    /**
+     * Theme::activate() writes the "theme" setting, and the core calls it
+     * for the theme already in use at every flush of the caches
+     * (CacheHelper::flushCache(), the "Flush Caches" button of the
+     * settings). On a fresh install the setting does not exist yet, so the
+     * first flush is an insert: a value nobody chose. A real choice of
+     * theme (DesignSettingsForm::save()) activates the new theme while the
+     * old one is still the theme of the view, so it is never this.
+     */
+    private static function isActiveThemeWrittenAgain($setting): bool
+    {
+        if (!$setting instanceof Setting || (string)$setting->module_id !== 'base' || (string)$setting->name !== 'theme') {
+            return false;
+        }
+        try {
+            $active = Yii::$app->view->theme ?? null;
+
+            return $active !== null && method_exists($active, 'getBasePath') && (string)$active->getBasePath() === (string)$setting->value;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
     public static function settingDeleted($setting): void
     {
         if (self::isAuditedSetting($setting)) {
             self::record('settings', 'deleted', self::settingSubject($setting));
         }
+    }
+
+    /**
+     * A sign-in or a sign-out, with the yii\web\User that triggered it.
+     *
+     * A component without a session authenticates one request, it opens
+     * no session: the REST API of HumHub replaces the user component with
+     * one that has enableSession = false (rest\components\BaseController::
+     * beforeAction()) and calls login() for every request carrying a token
+     * or a password. That is the authentication of a request, not a
+     * sign-in: a client polling once a minute would write a row a minute.
+     */
+    public static function signedInOrOut(string $action, $webUser, $identity): void
+    {
+        if ($webUser instanceof \yii\web\User && !$webUser->enableSession) {
+            return;
+        }
+        self::record('auth', $action, $identity);
+    }
+
+    /**
+     * The groups of the users: who is added to or removed from a group, and
+     * made its manager. The administrators group is the one that makes a
+     * system administrator: its rows say so.
+     */
+    public static function groupMemberAdded($groupUser): void
+    {
+        if ($groupUser instanceof GroupUser) {
+            self::record('group', 'added', self::groupSubject((int)$groupUser->group_id), self::groupMemberFacts($groupUser)
+                + ((int)$groupUser->is_group_manager === 1 ? ['manager' => true] : []));
+        }
+    }
+
+    public static function groupMemberUpdated($groupUser, array $changed): void
+    {
+        if (!$groupUser instanceof GroupUser || !array_key_exists('is_group_manager', $changed)
+            || (int)$changed['is_group_manager'] === (int)$groupUser->is_group_manager) {
+            return;
+        }
+        self::record('group', 'role_changed', self::groupSubject((int)$groupUser->group_id), self::groupMemberFacts($groupUser) + [
+            'manager' => ['from' => (bool)$changed['is_group_manager'], 'to' => (bool)$groupUser->is_group_manager],
+        ]);
+    }
+
+    public static function groupMemberRemoved($groupUser): void
+    {
+        if ($groupUser instanceof GroupUser) {
+            self::record('group', 'removed', self::groupSubject((int)$groupUser->group_id), self::groupMemberFacts($groupUser));
+        }
+    }
+
+    /** A group created or deleted (its members go with it, without events). */
+    public static function groupChanged(string $action, $group): void
+    {
+        if ($group instanceof Group) {
+            self::record('group', $action, ['group', (string)$group->id, (string)$group->name],
+                (int)$group->is_admin_group === 1 ? ['administrators' => true] : []);
+        }
+    }
+
+    /**
+     * A permission given or taken: of a group of users (GroupPermission),
+     * of a role in a space (ContentContainerPermission), or the defaults of
+     * all the spaces or all the profiles (ContentContainerDefaultPermission).
+     *
+     * The core stores no row for the default state (PermissionManager::
+     * setGroupState()): an insert comes from the default, a delete goes
+     * back to it. The permissions a user gives on their own profile are
+     * self-service, like the settings of their own account.
+     *
+     * @param array|null $changed the old values of an update, null for an
+     *        insert, false for a delete
+     */
+    public static function permissionWritten($record, $changed): void
+    {
+        if (!$record instanceof GroupPermission && !$record instanceof ContentContainerPermission
+            && !$record instanceof ContentContainerDefaultPermission) {
+            return;
+        }
+        if (is_array($changed) && (!array_key_exists('state', $changed) || (string)$changed['state'] === (string)$record->state)) {
+            return;
+        }
+        $from = match (true) {
+            $changed === null => BasePermission::STATE_DEFAULT,
+            $changed === false => $record->state,
+            default => $changed['state'],
+        };
+        $to = $changed === false ? BasePermission::STATE_DEFAULT : $record->state;
+
+        $details = ['permission' => (string)$record->module_id . '.' . (string)$record->permission_id];
+        if ($record instanceof GroupPermission) {
+            $subject = self::groupSubject((int)$record->group_id);
+        } elseif ($record instanceof ContentContainerDefaultPermission) {
+            $kind = strtolower(substr(strrchr('\\' . (string)$record->contentcontainer_class, '\\'), 1));
+            $subject = ['permission_default', $kind, $kind];
+            $details['role'] = (string)$record->group_id;
+        } else {
+            $container = ContentContainer::findOne(['id' => $record->contentcontainer_id]);
+            if ($container === null) {
+                return;
+            }
+            if ($container->class === User::class && (int)$container->pk === self::actor()[0]) {
+                return;
+            }
+            $subject = $container->class === Space::class
+                ? ['space', (string)$container->pk, (string)Space::find()->select('name')->where(['id' => $container->pk])->scalar()]
+                : ['user', (string)$container->pk, self::userLabel((int)$container->pk)];
+            $details['role'] = (string)$record->group_id;
+        }
+        $details['state'] = ['from' => self::permissionState($from), 'to' => self::permissionState($to)];
+        self::record('permission', 'changed', $subject, $details);
+    }
+
+    /**
+     * A new password. The core keeps every password of a user and adds one
+     * row per change (AccountController::actionChangePassword(), the
+     * administration, the recovery of a forgotten password): the first row
+     * of a user is part of its creation, already recorded as such. Only the
+     * fact is recorded, never anything of the password. A change with no
+     * user signed in is a recovery through the link sent by mail.
+     */
+    public static function passwordChanged($password): void
+    {
+        if (!$password instanceof Password) {
+            return;
+        }
+        $earlier = Password::find()->where(['user_id' => $password->user_id])->andWhere(['<', 'id', $password->id])->exists();
+        if (!$earlier) {
+            return;
+        }
+        $user = User::findOne(['id' => (int)$password->user_id]);
+        self::record('user', 'password_changed', $user ?? ['user', (string)$password->user_id, '']);
     }
 
     public static function moduleChanged(string $action, $event): void
@@ -758,6 +931,34 @@ class Audit
     public static function containerKey(string $class, int $id): string
     {
         return strtolower(substr(strrchr('\\' . $class, '\\'), 1)) . ' #' . $id;
+    }
+
+    private static function groupSubject(int $groupId): array
+    {
+        $group = Group::findOne(['id' => $groupId]);
+
+        return ['group', (string)$groupId, $group === null ? '' : (string)$group->name];
+    }
+
+    private static function groupMemberFacts(GroupUser $groupUser): array
+    {
+        $facts = ['user' => self::userLabel((int)$groupUser->user_id)];
+        $group = Group::findOne(['id' => (int)$groupUser->group_id]);
+        if ($group !== null && (int)$group->is_admin_group === 1) {
+            // Membership of this group is what makes a system administrator.
+            $facts['administrators'] = true;
+        }
+
+        return $facts;
+    }
+
+    private static function permissionState($state): string
+    {
+        return match ((string)$state) {
+            (string)BasePermission::STATE_ALLOW => 'allow',
+            (string)BasePermission::STATE_DENY => 'deny',
+            default => 'default',
+        };
     }
 
     private static function membershipAction(int $status): string

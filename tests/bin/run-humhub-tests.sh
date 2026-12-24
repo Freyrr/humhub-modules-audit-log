@@ -25,7 +25,7 @@ KEEP="${2:-}"
 MODULE_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 DB="audit-log-test-db-${DB_ENGINE:-mariadb}"
 APP="audit-log-test-app-${DB_ENGINE:-mariadb}"
-IMAGE="${HUMHUB_IMAGE:-humhub/humhub:1.19.5}"
+IMAGE="${HUMHUB_IMAGE:-humhub/humhub:1.19.6}"
 if [ "${DB_ENGINE:-mariadb}" = "mysql" ]; then
     DB_IMAGE=mysql:8.4
     DB_ENV="-e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=humhub_test"

@@ -66,20 +66,23 @@ class Events
 
     /**
      * yii\web\User::afterLogin() triggers a yii\web\UserEvent (not the
-     * UserEvent of the user module): the user is in $event->identity.
-     * A wrong type hint here would be a TypeError on every sign-in.
+     * UserEvent of the user module): the user is in $event->identity, the
+     * component that signed them in is the sender — a component without a
+     * session is the REST API authenticating one request (Audit::
+     * signedInOrOut()). A wrong type hint here would be a TypeError on
+     * every sign-in.
      */
     public static function onAfterLogin(UserEvent $event): void
     {
         self::guard(function () use ($event) {
-            Audit::record('auth', 'login', $event->identity);
+            Audit::signedInOrOut('login', $event->sender, $event->identity);
         });
     }
 
     public static function onAfterLogout(UserEvent $event): void
     {
         self::guard(function () use ($event) {
-            Audit::record('auth', 'logout', $event->identity);
+            Audit::signedInOrOut('logout', $event->sender, $event->identity);
         });
     }
 
@@ -203,6 +206,69 @@ class Events
     {
         self::guard(function () use ($event) {
             Audit::membershipRemoved($event->sender);
+        });
+    }
+
+    public static function onGroupUserInsert(AfterSaveEvent $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::groupMemberAdded($event->sender);
+        });
+    }
+
+    public static function onGroupUserUpdate(AfterSaveEvent $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::groupMemberUpdated($event->sender, (array)$event->changedAttributes);
+        });
+    }
+
+    public static function onGroupUserDelete(Event $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::groupMemberRemoved($event->sender);
+        });
+    }
+
+    public static function onGroupInsert(AfterSaveEvent $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::groupChanged('created', $event->sender);
+        });
+    }
+
+    public static function onGroupDelete(Event $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::groupChanged('deleted', $event->sender);
+        });
+    }
+
+    public static function onPermissionInsert(AfterSaveEvent $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::permissionWritten($event->sender, null);
+        });
+    }
+
+    public static function onPermissionUpdate(AfterSaveEvent $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::permissionWritten($event->sender, (array)$event->changedAttributes);
+        });
+    }
+
+    public static function onPermissionDelete(Event $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::permissionWritten($event->sender, false);
+        });
+    }
+
+    public static function onPasswordInsert(AfterSaveEvent $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::passwordChanged($event->sender);
         });
     }
 

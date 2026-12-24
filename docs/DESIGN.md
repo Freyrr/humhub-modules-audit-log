@@ -37,14 +37,17 @@ The events the audit log listens to, all verified in the core:
 
 | What | How |
 |---|---|
-| Sign-in, sign-out | `yii\web\User::EVENT_AFTER_LOGIN / EVENT_AFTER_LOGOUT` |
+| Sign-in, sign-out | `yii\web\User::EVENT_AFTER_LOGIN / EVENT_AFTER_LOGOUT`, only from a component with a session: the REST API swaps in a user component with `enableSession = false` and calls `login()` for every request with a token or a password — the authentication of a request, not a sign-in |
 | Failed sign-ins | **no event exists in 1.19** — see "Alternatives considered" |
 | Impersonation | `humhub\modules\user\components\User::EVENT_BEFORE_SWITCH_IDENTITY`: no sign-in happens. While it lasts the actor is the administrator, and the details name the user |
 | Users | lifecycle events of the `User` ActiveRecord: created, updated (status, approval), deleted; `User::EVENT_BEFORE_SOFT_DELETE` for the soft deletion — `softDelete()` writes the status with `updateAttributes()`, which triggers no update event |
 | Who asked for a deletion | `Queue::EVENT_AFTER_PUSH` of a `SoftDeleteUser` / `DeleteUser` job: the deletion runs in the queue, without the administrator; the push, in the request of the administrator, is where the hand behind it is known (`deletion_requested`) |
 | Inside a job or not | `Queue::EVENT_BEFORE_EXEC / AFTER_EXEC / AFTER_ERROR`: a depth counter, because the instant driver runs nested jobs inside the request |
 | Content | `Content::EVENT_STATE_CHANGED` (soft delete and restore), `EVENT_BEFORE_HARD_DELETE` |
-| Spaces, memberships | lifecycle events of `Space` and `space\models\Membership` |
+| Spaces, memberships | lifecycle events of `Space` and `space\models\Membership`. Every space page saves the `last_visit` of the membership with `update()`, which triggers the update event: that handler reads nothing before it knows the update is a fact |
+| Groups of users | lifecycle events of `GroupUser` (added, removed, made manager) and `Group` (created, deleted). Membership of the group with `is_admin_group` is what makes a system administrator: its rows say `administrators: true` |
+| Permissions | lifecycle events of `GroupPermission`, `ContentContainerPermission` and `ContentContainerDefaultPermission`. `PermissionManager::setGroupState()` stores no row for the default state, so an insert comes from *default* and a delete goes back to it. The permissions of a user on their own profile are self-service, like the settings of their account |
+| Passwords | `Password::EVENT_AFTER_INSERT`: the core adds a row for every new password and never updates one. The first row of a user is part of its creation; nothing of the password is copied |
 | Settings | lifecycle events of `humhub\models\Setting` and `ContentContainerSetting` — both written with `save()` in `BaseSettingsManager` |
 | Modules enabled/disabled | `ModuleManager::EVENT_AFTER_MODULE_ENABLE / DISABLE` |
 | The log itself | the module records the download of the CSV and the switching off of the recording |
@@ -164,6 +167,17 @@ more) or **the value itself carries one** — an address with a password
 providers): the names of those settings give nothing away. In both cases
 the row says only that the value changed. The old
 value is never recorded: it would double the exposure for no benefit.
+
+This is a recognition, not a guarantee, and the documents say so: a
+secret stored under an innocent name, in a form no pattern matches, is
+recorded like any value. "The known secrets are masked" is the promise the
+module can keep; "no secret is ever recorded" would not be honest.
+
+A write that does not change the value is no fact. `BaseSettingsManager::set()`
+saves every setting of a form, changed or not, and yii triggers the
+update event even when it writes nothing, with no changed attribute
+(`BaseActiveRecord::updateInternal()`): a row is written only when the
+value is among the changed attributes and differs from the new one.
 
 ### What the log does not record
 

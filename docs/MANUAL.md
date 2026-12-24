@@ -10,9 +10,10 @@ administrators only: the log holds the actions of every administrator,
 so a delegated permission is not enough to read it. Two tabs.
 
 **Audit log** — who did what, when, on whom: sign-ins, users created,
-approved, deactivated and deleted, content removed and restored,
-memberships given and taken, settings changed, modules enabled and
-disabled. You can filter by period, category, actor and subject, and
+approved, deactivated and deleted, passwords changed, content removed and
+restored, memberships given and taken, groups of users (members added and
+removed, managers, groups created and deleted), permissions changed,
+settings changed, modules enabled and disabled. You can filter by period, category, actor and subject, and
 download the filtered rows as CSV — the download is itself recorded. Some
 rows have no user behind them: console commands and background jobs are
 marked as such instead of inventing an author.
@@ -24,6 +25,24 @@ above the table says how many rows are not shown and opens them, and *Show
 them* on the row of the space opens only its own. These rows carry
 `cascade: space_deleted` in the details. The CSV always contains all of
 them.
+
+A few rows to read with care:
+
+- **Groups**: being added to the administrators group is what makes a
+  user a system administrator; those rows carry `administrators: true`.
+- **Permissions**: of a group of users, of a role in a space, or the
+  defaults of all spaces and profiles, as `from → to` among *allow*,
+  *deny* and *default*. The permissions users give on their own profile
+  are their own business and are not recorded.
+- **Passwords**: only the fact that a password changed, never anything of
+  the password. A change by the user, by an administrator or through the
+  "forgotten password" link (no user signed in) are all recorded; the
+  first password of a new account is part of its creation.
+- **Users deleted with their contributions kept** cannot be restored:
+  HumHub anonymises the account. Contents deleted to the trash can.
+- **Sign-ins through the REST API**: a client that sends a token or a
+  password authenticates each request, it does not sign in; those requests
+  are not recorded, or a client polling every minute would fill the log.
 
 **Settings** — see below.
 
@@ -39,12 +58,21 @@ the administrator, with the user in the details.
   have them;
 - **no content of posts or comments** — the log says *what happened*, not
   what the content was;
-- **no secret values** — when a setting like a password or a token
-  changes, the log records that it changed, never its value;
+- **no passwords, and the known secrets masked** — a password is never
+  recorded. When a setting changes whose name sounds like a secret
+  (password, token, key, …) or whose value carries one (an address with a
+  password, a token inside a list), the log records that it changed,
+  without its value. The secrets are recognised by name and pattern: a
+  module that stores a secret under an innocent name, in a form nothing
+  recognises, would have it recorded — that is why only the system
+  administrators can read the log;
 - **no page views** — acting is audited, reading is not. One exception:
   the download of the log as CSV is recorded, because taking the log out
   is a disclosure of personal data and you want to know it happened;
-- **no failed sign-ins** — HumHub 1.19 has no event for them.
+- **no failed sign-ins** — HumHub 1.19 has no event for them;
+- **no changes of profiles, of the descriptions of spaces and groups, of
+  the content itself** — the log records the decisions that change who can
+  do or see what, not the editing of texts.
 
 ### Retention — a decision you must write down
 

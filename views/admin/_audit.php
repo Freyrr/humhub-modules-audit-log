@@ -24,7 +24,7 @@ $categories = AuditEvent::categoryLabels();
     <div class="alert alert-warning"><?= Yii::t('AuditLogModule.base', 'The audit log is switched off in the settings: nothing new is recorded. The rows below are kept until their retention.') ?></div>
 <?php endif; ?>
 <p class="text-body-secondary">
-    <?= Yii::t('AuditLogModule.base', 'Who did what, when, on whom. No IP addresses, no content of posts, no secret values are recorded.') ?>
+    <?= Yii::t('AuditLogModule.base', 'Who did what, when, on whom. No IP addresses, no content of posts and no passwords are recorded; the known secret settings are masked.') ?>
 </p>
 
 <?= Html::beginForm(['index'], 'get', ['class' => 'row g-2 align-items-end mb-3', 'id' => 'audit-log-filter']) ?>
