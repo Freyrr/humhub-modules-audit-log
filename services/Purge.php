@@ -45,10 +45,22 @@ class Purge
      */
     public static function purgeAudit(int $now): int
     {
-        $cutoff = date('Y-m-d H:i:s', $now - self::retentionDays() * 86400);
+        $deleted = self::purgeBefore($now - self::retentionDays() * 86400, []);
+        $auth = self::authRetentionDays();
+        if ($auth > 0 && $auth < self::retentionDays()) {
+            // Read through the index on (category, created_at).
+            $deleted += self::purgeBefore($now - $auth * 86400, ['category' => 'auth']);
+        }
+
+        return $deleted;
+    }
+
+    private static function purgeBefore(int $time, array $condition): int
+    {
+        $cutoff = date('Y-m-d H:i:s', $time);
         $deleted = 0;
         do {
-            $ids = AuditEvent::find()->select('id')->where(['<', 'created_at', $cutoff])->limit(5000)->column();
+            $ids = AuditEvent::find()->select('id')->where($condition)->andWhere(['<', 'created_at', $cutoff])->limit(5000)->column();
             if ($ids === []) {
                 break;
             }
@@ -56,6 +68,18 @@ class Purge
         } while (count($ids) === 5000);
 
         return $deleted;
+    }
+
+    /**
+     * Days the sign-ins are kept, when shorter than the rest of the log; 0
+     * when they follow the rest. A value below the minimum, written by
+     * hand, is raised to it.
+     */
+    public static function authRetentionDays(): int
+    {
+        $days = (int)self::module()->settings->get('authRetentionDays', 0);
+
+        return $days <= 0 ? 0 : max(Module::MIN_AUTH_RETENTION_DAYS, min(Module::MAX_AUDIT_RETENTION_DAYS, $days));
     }
 
     public static function retentionDays(): int

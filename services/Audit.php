@@ -90,7 +90,10 @@ class Audit
      * page that needs it writes it back.
      */
     public const STATE_SETTINGS = [
-        'audit-log' => ['lastPurgeAt'],
+        // auditEnabled has rows of its own, "audit log disabled" and
+        // "enabled" (ConfigureForm::save()): the setting would only repeat
+        // the second, and could never record the first.
+        'audit-log' => ['lastPurgeAt', 'auditEnabled'],
         'base' => ['cronLastRun', 'cronLastHourlyRun', 'cronLastDailyRun', 'lastVersionNotify', 'system.rev.signature', 'themeParents'],
         // Group::getAdminGroupId() stores the id it looked up, on the first
         // read: a cache, written in whatever request asks first.
@@ -503,8 +506,13 @@ class Audit
     {
         try {
             foreach (array_chunk($ids, self::CASCADE_BATCH) as $chunk) {
+                // The details for the reader and the CSV, the column for the
+                // page, which finds the rows through its index.
                 AuditEvent::updateAll(
-                    ['details' => new Expression("JSON_SET(COALESCE(details, '{}'), '$.cascade', :cause)", [':cause' => $cause])],
+                    [
+                        'details' => new Expression("JSON_SET(COALESCE(details, '{}'), '$.cascade', :cause)", [':cause' => $cause]),
+                        'cascade_of' => $cause,
+                    ],
                     ['id' => $chunk],
                 );
             }
@@ -585,12 +593,42 @@ class Audit
      * or a password. That is the authentication of a request, not a
      * sign-in: a client polling once a minute would write a row a minute.
      */
-    public static function signedInOrOut(string $action, $webUser, $identity): void
+    public static function signedInOrOut(string $action, $webUser, $identity, bool $cookieBased = false): void
     {
         if ($webUser instanceof \yii\web\User && !$webUser->enableSession) {
             return;
         }
-        self::record('auth', $action, $identity);
+        // "Remember me": the cookie signs the member in again at the start
+        // of a new session, without a password. True, but not the same fact
+        // as typing the password, and the reader must be able to tell.
+        self::record('auth', $action, $identity, $cookieBased ? ['remembered' => true] : []);
+    }
+
+    /**
+     * A failed sign-in, recorded only for an account that exists: the row
+     * names the account somebody tried to enter, as its subject. What was
+     * typed is never recorded — not the password, and not the name either
+     * when it matches no account: people type their password in the name
+     * field. Nobody is signed in, so the row has no actor; the IP address
+     * is not recorded, as everywhere in the module.
+     *
+     * HumHub slows the attempts down after some failures
+     * (user module failedLoginDelayTimes), which also bounds how fast an
+     * attack can fill the log.
+     */
+    public static function signInFailed($login): void
+    {
+        if (!$login instanceof \humhub\modules\user\models\forms\Login) {
+            return;
+        }
+        $name = trim((string)$login->username);
+        if ($name === '') {
+            return;
+        }
+        $user = User::find()->where(['or', ['username' => $name], ['email' => $name]])->one();
+        if ($user instanceof User) {
+            self::record('auth', 'login_failed', $user);
+        }
     }
 
     /**

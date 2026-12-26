@@ -38,7 +38,7 @@ The events the audit log listens to, all verified in the core:
 | What | How |
 |---|---|
 | Sign-in, sign-out | `yii\web\User::EVENT_AFTER_LOGIN / EVENT_AFTER_LOGOUT`, only from a component with a session: the REST API swaps in a user component with `enableSession = false` and calls `login()` for every request with a token or a password — the authentication of a request, not a sign-in |
-| Failed sign-ins | **no event exists in 1.19** — see "Alternatives considered" |
+| Failed sign-ins | `Model::EVENT_AFTER_VALIDATE` of the login form `user\models\forms\Login`. Its `afterValidate()` returns early when an auth client accepts the credentials and calls `parent::afterValidate()`, which triggers the event, only after adding the error "User or Password incorrect" (verified in 1.19.0 and 1.19.6): the event is the failure. Recorded only when the name typed is an account, which becomes the subject; nothing typed is copied. The REST API validates the same form |
 | Impersonation | `humhub\modules\user\components\User::EVENT_BEFORE_SWITCH_IDENTITY`: no sign-in happens. While it lasts the actor is the administrator, and the details name the user |
 | Users | lifecycle events of the `User` ActiveRecord: created, updated (status, approval), deleted; `User::EVENT_BEFORE_SOFT_DELETE` for the soft deletion — `softDelete()` writes the status with `updateAttributes()`, which triggers no update event |
 | Who asked for a deletion | `Queue::EVENT_AFTER_PUSH` of a `SoftDeleteUser` / `DeleteUser` job: the deletion runs in the queue, without the administrator; the push, in the request of the administrator, is where the hand behind it is known (`deletion_requested`) |
@@ -128,7 +128,8 @@ leaves 1,500 rows for one decision. The deletion of a user does the same
 for every space they own, inside the queue job. Every row is a true fact,
 but "membership removed" reads like a decision nobody took.
 
-The rows are kept and **marked**: `details.cascade = space_deleted`. The row
+The rows are kept and **marked**: `details.cascade = space_deleted`, and the
+same value in the column `cascade_of`. The row
 of the space carries the numbers (`memberships`, `contents`). The page shows
 the decision, folds the marked rows and always says how many it does not
 show, with a link to open them; the CSV is always complete. Dropping them
@@ -151,8 +152,13 @@ makes to a row, and it only adds. Consequences, stated honestly:
   apart, and no page of HumHub does both in one request;
 - the memberships a deleted user had in the spaces of others are not
   marked: there the user leaves, the space stays;
-- the marked rows are found by text in `details`, which has no index: the
-  page reads the rows of the period shown. It keeps the table unchanged.
+- the mark is also in the column `cascade_of`, with an index, and the page
+  finds the rows through it. Until 1.0.2 it searched the text of
+  `details`: measured on two million rows (MariaDB 11), about fifteen
+  seconds for every opening of the page without filters — the count of
+  the folded rows and the count for the pager each read every row —
+  against a third of a second with the column. The migration of 1.0.3
+  fills the column for the rows marked before.
 
 ### Secrets and values
 
@@ -249,6 +255,14 @@ to the data kept, not to the data collected. Whoever wants the log gone
 sooner lowers the retention, or disables the module, which drops its
 table.
 
+The sign-ins (category `auth`: sign-ins, sign-outs, failed sign-ins) can
+have a shorter retention of their own (`authRetentionDays`, 0 = as long
+as the rest, at least 7 days otherwise). In a large community they are
+most of the rows, and the most personal ones: when each member comes and
+goes. The purge reads them through the index on `(category, created_at)`.
+A longer value than the retention of the log has no effect: the general
+purge comes first.
+
 ## Reading
 
 One page in the administration, for the **system administrators only**:
@@ -260,16 +274,23 @@ recorded: taking the log out is a disclosure; every text cell that a
 spreadsheet would read as a formula is prefixed with an apostrophe — the
 labels carry names typed by users, and the reader is a system
 administrator) — and the settings: the switch of the recording and the
-retention.
+retentions. Switching the recording off and on leaves a row each, "audit
+log disabled" before and "enabled" after, so the gap between them is
+visible; the setting itself is not recorded a second time.
 
 ## Alternatives considered
 
-- **Failed sign-ins**: no event exists in HumHub 1.19 when a login fails
-  — the form simply adds an error. Recording them would mean hooking the
-  login form or the auth clients, fragile across versions, for a signal
-  that is security-relevant but noisy (most failures are typos). Version
-  one records successful sign-ins only and says so; the hooking is a
-  documented future extension.
+- **Failed sign-ins of names that are no account**: what was typed is
+  often a password typed in the wrong field. Recording it would put
+  secrets in the log; recording "somebody failed" without a subject says
+  nothing an administrator can act on. Only the failures on an existing
+  account are recorded, with the account as subject.
+- **The external accounts linked to a user** (`user_auth`: LDAP, SSO):
+  HumHub writes the link by itself at the first sign-in through the
+  client (`AuthClientUserService::add()`) and removes it with
+  `Auth::deleteAll()`, which triggers no event. The log would see half of
+  the facts, the automatic half: not recorded, rather than recorded
+  wrong.
 - **Recording the old values of everything** (a full before/after diff):
   doubles the personal data in the log for a benefit few investigations
   need. The row records the new state; the old state only where the

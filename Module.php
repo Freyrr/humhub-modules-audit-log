@@ -16,12 +16,15 @@ use yii\helpers\Url;
  * settings, modules — kept for a configurable time.
  *
  * The module is careful about the privacy of what it records itself: no IP
- * addresses, no content of posts, no secret values — the audit log says who
- * did what, not what the content was. See docs/DESIGN.md.
+ * addresses, no content of posts, no passwords, the known secret settings
+ * masked — the audit log says who did what, not what the content was. See
+ * docs/DESIGN.md.
  *
  * Settings (stored with the module settings):
  * - auditEnabled: the recording is on (1, default) or off (0)
  * - auditRetentionDays: days the audit log is kept
+ * - authRetentionDays: days the sign-ins are kept, when shorter (0: as
+ *   long as the rest of the log)
  *
  * State (module settings too, never shown in the form):
  * - lastPurgeAt: unix time the audit log was last purged
@@ -34,6 +37,13 @@ class Module extends \humhub\components\Module
     public const DEFAULT_AUDIT_RETENTION_DAYS = 365;
     public const MIN_AUDIT_RETENTION_DAYS = 30;
     public const MAX_AUDIT_RETENTION_DAYS = 3650;
+
+    /**
+     * The sign-ins can be kept for less time than the rest of the log: in a
+     * large community they are most of its rows, and the most personal ones
+     * (when each member comes and goes). 0 keeps them as long as the rest.
+     */
+    public const MIN_AUTH_RETENTION_DAYS = 7;
 
     /**
      * Hours the purge of the audit log waits between two runs; it runs in

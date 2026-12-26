@@ -229,6 +229,8 @@ class AuditTest extends AuditLogTestCase
         $this->assertCount($members, $removed);
         foreach ($removed as $row) {
             $this->assertSame(Audit::CASCADE_SPACE, $row->getDetailsArray()['cascade'] ?? null);
+            // The indexed column the page reads (1.0.3).
+            $this->assertSame(Audit::CASCADE_SPACE, $row->cascade_of);
             $this->assertNotSame('', (string)($row->getDetailsArray()['user'] ?? ''));
         }
         $gone = $this->rows('content', 'soft_deleted');

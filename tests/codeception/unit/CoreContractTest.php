@@ -33,7 +33,8 @@ use Yii;
  * leave its row. AuditTest covers the others in depth (status, soft
  * deletion, deletion request, content state, settings, impersonation,
  * deleted spaces), ReviewTest the groups, the permissions and the
- * passwords; together they cover every event of config.php.
+ * passwords, SignInTest the failed sign-ins; together they cover every
+ * event of config.php.
  */
 class CoreContractTest extends AuditLogTestCase
 {
@@ -107,6 +108,9 @@ class CoreContractTest extends AuditLogTestCase
         \humhub\libs\BasePermission::class => ['constants' => ['STATE_DEFAULT', 'STATE_ALLOW', 'STATE_DENY']],
         \humhub\modules\user\components\PermissionManager::class => ['methods' => ['setGroupState']],
         \humhub\modules\user\models\Password::class => ['methods' => ['setPassword']],
+        // The failed sign-ins: the event of afterValidate() is the failure
+        // (SignInTest checks that a success does not trigger it).
+        \humhub\modules\user\models\forms\Login::class => ['methods' => ['afterValidate'], 'properties' => ['username']],
         ModuleManager::class => ['constants' => ['EVENT_AFTER_MODULE_ENABLE', 'EVENT_AFTER_MODULE_DISABLE']],
         ModuleEvent::class => ['properties' => ['moduleId', 'module']],
         CronController::class => ['constants' => ['EVENT_ON_DAILY_RUN']],

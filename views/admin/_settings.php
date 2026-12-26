@@ -22,6 +22,9 @@ $unit = static fn(string $unit) => ['inputTemplate' => '<div class="input-group"
 <?= $form->field($model, 'auditRetentionDays', $unit(Yii::t('AuditLogModule.base', 'days')))->input('number', [
     'min' => Module::MIN_AUDIT_RETENTION_DAYS, 'max' => Module::MAX_AUDIT_RETENTION_DAYS,
 ]) ?>
+<?= $form->field($model, 'authRetentionDays', $unit(Yii::t('AuditLogModule.base', 'days')))->input('number', [
+    'min' => 0, 'max' => Module::MAX_AUDIT_RETENTION_DAYS,
+]) ?>
 <?= Html::saveButton() ?>
 <?php ActiveForm::end() ?>
 <p class="text-body-secondary mt-4">

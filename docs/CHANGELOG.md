@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.3 (December 26, 2026)
+
+- New: failed sign-ins on existing accounts are recorded, with the account
+  as subject. Nothing typed is recorded — not the password, and not a name
+  that is no account, which is often a password typed in the wrong field.
+- New: a sign-in made by the cookie of "remember me" says
+  `remembered: true`.
+- New setting "Keep the sign-ins for": the sign-ins, most of the log and
+  the most personal part of it, can be kept for less time than the rest
+  (0, the default, keeps them as long as the rest).
+- Faster page on large logs: the rows folded under a deleted space are
+  found through an indexed column instead of the text of the details.
+  Measured on two million rows: about fifteen seconds for every opening
+  of the page without filters before, a third of a second now. The update
+  adds the column and fills it for the rows marked before: on a very
+  large log this takes a while, once.
+- Switching the recording on again leaves a row "audit log enabled",
+  like the switching off; the setting is no longer recorded a second time.
+- Documentation: the manual and the design said that HumHub 1.19 has no
+  event for failed sign-ins; it has one, now used. They also say why the
+  external accounts linked to users (LDAP, single sign-on) are not
+  recorded.
+
 ## 1.0.2 (December 24, 2026)
 
 Answers the review of 1.0.1 on the Marketplace. The update from 1.0.0 or

@@ -10,7 +10,7 @@ A HumHub module (id `audit-log`, namespace `humhub\modules\auditLog`):
 structured audit log of the administrative actions. AGPL-3.0-or-later,
 HumHub >= 1.19.
 
-**Status: 1.0.0 submitted to the Marketplace, 1.0.1 adds the tests against new HumHub versions and upgrades, 1.0.2 answers the review of 1.0.1 (closed by the Marketplace).** It replaces GDPR
+**Status: 1.0.0 submitted to the Marketplace, 1.0.1 adds the tests against new HumHub versions and upgrades, 1.0.2 answers the review of 1.0.1 (closed by the Marketplace), 1.0.3 records the failed sign-ins and gives the sign-ins a retention of their own.** It replaces GDPR
 Tools (never published): at the request of the Marketplace team the
 personal-data export was dropped (it belongs with the Legal Tools module of
 HumHub) and the audit log became a module of its own. The repository is the

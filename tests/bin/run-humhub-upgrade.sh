@@ -121,6 +121,7 @@ SETTINGS_QUERY="SELECT name, value FROM setting WHERE module_id='audit-log' AND 
 BEFORE_ROWS="$(sql "$ROWS_QUERY")"
 BEFORE_SETTINGS="$(sql "$SETTINGS_QUERY")"
 LOG_BEFORE="$(sql 'SELECT IFNULL(MAX(id), 0) FROM log')"
+CASCADE_MIGRATED_BEFORE="$(sql "SELECT COUNT(*) FROM migration WHERE version='m261226_000000_audit_log_cascade_column'")"
 
 step "Updating to the working tree and HumHub $TO_HUMHUB"
 fill_module working
@@ -139,6 +140,11 @@ done
 check "module enabled" "[ \"\$(sql \"SELECT COUNT(*) FROM module_enabled WHERE module_id='audit-log'\")\" = 1 ]"
 check "rows of the audit log intact" '[ "$(sql "$ROWS_QUERY")" = "$BEFORE_ROWS" ]'
 check "settings intact" '[ "$(sql "$SETTINGS_QUERY")" = "$BEFORE_SETTINGS" ]'
+# 1.0.3: the rows marked in the details before get the indexed column, when
+# its migration runs in this update (from a release before 1.0.3; otherwise
+# it ran at the install, before the rows above were written by SQL).
+[ "$CASCADE_MIGRATED_BEFORE" = 1 ] || \
+check "rows marked before have cascade_of" "[ \"\$(sql \"SELECT GROUP_CONCAT(IFNULL(cascade_of, '-') ORDER BY id) FROM audit_log_event\")\" = '-,-,-,space_deleted,-' ]"
 ERRORS="$(sql "SELECT CONCAT(category, ': ', LEFT(message, 200)) FROM log WHERE id > $LOG_BEFORE AND level <= 2")"
 check "no error or warning logged by the update" '[ -z "$ERRORS" ]'
 [ -z "$ERRORS" ] || echo "$ERRORS"

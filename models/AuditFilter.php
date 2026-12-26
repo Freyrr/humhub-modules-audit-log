@@ -73,18 +73,16 @@ class AuditFilter extends Model
     {
         $query = $this->query();
 
-        return $this->hidesCascades() ? $query->andWhere(['or', ['details' => null], ['not', self::cascadeCondition()]]) : $query;
+        return $this->hidesCascades() ? $query->andWhere(['cascade_of' => null]) : $query;
     }
 
     /**
-     * The marked rows. Matched as text and not with the JSON functions: a
-     * damaged value must not make the page fail (MySQL refuses the whole
-     * query). Inside a JSON value the quotes are escaped, so this pattern
-     * only ever matches the key itself.
+     * The marked rows, through the indexed column (since 1.0.3: a LIKE on
+     * the details read every row, seconds on a large log).
      */
     private static function cascadeCondition(): array
     {
-        return ['like', 'details', '"cascade":'];
+        return ['not', ['cascade_of' => null]];
     }
 
     /**

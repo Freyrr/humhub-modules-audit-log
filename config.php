@@ -15,6 +15,7 @@ use humhub\modules\auditLog\Module;
 use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\components\User as HumHubWebUser;
+use humhub\modules\user\models\forms\Login;
 use humhub\modules\user\models\Group;
 use humhub\modules\user\models\GroupPermission;
 use humhub\modules\user\models\GroupUser;
@@ -36,8 +37,7 @@ return [
             'callback' => [Events::class, 'onAdminMenuInit'],
         ],
         [
-            // Authentication: sign-ins and sign-outs. Failed attempts have
-            // no event in HumHub 1.19 (see docs/DESIGN.md).
+            // Authentication: sign-ins and sign-outs.
             'class' => WebUser::class,
             'event' => WebUser::EVENT_AFTER_LOGIN,
             'callback' => [Events::class, 'onAfterLogin'],
@@ -46,6 +46,16 @@ return [
             'class' => WebUser::class,
             'event' => WebUser::EVENT_AFTER_LOGOUT,
             'callback' => [Events::class, 'onAfterLogout'],
+        ],
+        [
+            // Failed sign-ins: Login::afterValidate() returns early when an
+            // auth client accepts the credentials, and calls
+            // parent::afterValidate() — which triggers this event — only
+            // after adding the error "User or Password incorrect". So the
+            // event is the failure. The REST API validates the same form.
+            'class' => Login::class,
+            'event' => \yii\base\Model::EVENT_AFTER_VALIDATE,
+            'callback' => [Events::class, 'onLoginValidated'],
         ],
         [
             // An administrator impersonating a user: no sign-in happens, the

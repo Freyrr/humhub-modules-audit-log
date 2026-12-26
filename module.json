@@ -1,8 +1,8 @@
 {
     "id": "audit-log",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "name": "Audit Log",
-    "description": "Keeps an audit log of the administrative actions in your community: who signed in, who created, approved, deactivated or deleted users, who changed a password, who removed content, changed memberships, groups, permissions, settings and modules — when, and on whom. Filters, CSV download and a retention you choose. The log never records IP addresses, the content of posts or passwords, and masks the known secret settings.",
+    "description": "Keeps an audit log of the administrative actions in your community: who signed in (and who failed to), who created, approved, deactivated or deleted users, who changed a password, who removed content, changed memberships, groups, permissions, settings and modules — when, and on whom. Filters, CSV download and a retention you choose. The log never records IP addresses, the content of posts or passwords, and masks the known secret settings.",
     "humhub": {
         "minVersion": "1.19"
     },

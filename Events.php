@@ -75,7 +75,7 @@ class Events
     public static function onAfterLogin(UserEvent $event): void
     {
         self::guard(function () use ($event) {
-            Audit::signedInOrOut('login', $event->sender, $event->identity);
+            Audit::signedInOrOut('login', $event->sender, $event->identity, (bool)$event->cookieBased);
         });
     }
 
@@ -83,6 +83,17 @@ class Events
     {
         self::guard(function () use ($event) {
             Audit::signedInOrOut('logout', $event->sender, $event->identity);
+        });
+    }
+
+    /**
+     * Triggered by the login form only when the sign-in failed (see
+     * config.php).
+     */
+    public static function onLoginValidated(Event $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::signInFailed($event->sender);
         });
     }
 

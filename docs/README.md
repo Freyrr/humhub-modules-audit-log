@@ -18,8 +18,11 @@ member, HumHub has no record to look at. This module keeps one.
   recorded under the name of the administrator.
 - **Deleted spaces stay readable**: the memberships and contents that go with
   a deleted space are folded under its row, and one click opens them.
+- **Failed sign-ins** on existing accounts, without recording what was
+  typed.
 - **Filters and CSV** for the log, and a retention you choose: older entries
-  are deleted every day.
+  are deleted every day. The sign-ins, most of the log, can be kept for
+  less time.
 - **Careful with what it records**: no IP addresses, no content of posts, no
   passwords; the settings recognised as secrets, by their name or by what
   their value carries, are recorded as changed, without their value.

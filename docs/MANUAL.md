@@ -43,6 +43,12 @@ A few rows to read with care:
 - **Sign-ins through the REST API**: a client that sends a token or a
   password authenticates each request, it does not sign in; those requests
   are not recorded, or a client polling every minute would fill the log.
+- **Failed sign-ins**: recorded only when the name or email typed belongs
+  to an account, which is shown as the subject, with no user as author.
+  Nothing typed is recorded, and no IP address. HumHub slows down the
+  attempts after some failures.
+- **"Remember me"**: a sign-in made by the cookie at the start of a new
+  session, without the password, says `remembered: true`.
 
 **Settings** — see below.
 
@@ -69,7 +75,12 @@ the administrator, with the user in the details.
 - **no page views** — acting is audited, reading is not. One exception:
   the download of the log as CSV is recorded, because taking the log out
   is a disclosure of personal data and you want to know it happened;
-- **no failed sign-ins** — HumHub 1.19 has no event for them;
+- **no failed sign-ins on names that are no account** — what was typed
+  is often a password in the wrong field, so it is never recorded. A
+  failed sign-in on an existing account is recorded, with the account;
+- **no external accounts linked to users** (LDAP, single sign-on) —
+  HumHub links them by itself and removes them without an event the
+  module could see: half of the picture would be misleading;
 - **no changes of profiles, of the descriptions of spaces and groups, of
   the content itself** — the log records the decisions that change who can
   do or see what, not the editing of texts.
@@ -94,6 +105,14 @@ complements it.
   written are still purged when their retention ends;
 - **Keep the audit log for**: days the log is kept (30 to 3650, default
   365).
+- **Keep the sign-ins for**: days the sign-ins, sign-outs and failed
+  sign-ins are kept, when you want them gone sooner than the rest — they
+  are most of the log and say when each member comes and goes. 0 (the
+  default) keeps them as long as the rest; otherwise at least 7 days.
+
+Switching the recording off and on again leaves a row each time: the log
+says who stopped it and who started it again, and the gap in between is
+visible.
 
 ## Console
 

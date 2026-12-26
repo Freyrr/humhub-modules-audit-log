@@ -24,6 +24,8 @@ use Yii;
  * @property string $subject_id
  * @property string $subject_label
  * @property string|null $details
+ * @property string|null $cascade_of the deletion this row is the consequence
+ *           of (Audit::CASCADE_SPACE), also in details.cascade
  */
 class AuditEvent extends ActiveRecord
 {
@@ -118,6 +120,7 @@ class AuditEvent extends ActiveRecord
         $labels = [
             'login' => Yii::t('AuditLogModule.base', 'signed in'),
             'logout' => Yii::t('AuditLogModule.base', 'signed out'),
+            'login_failed' => Yii::t('AuditLogModule.base', 'sign-in failed'),
             'created' => Yii::t('AuditLogModule.base', 'created'),
             'updated' => Yii::t('AuditLogModule.base', 'changed'),
             'changed' => Yii::t('AuditLogModule.base', 'changed'),
