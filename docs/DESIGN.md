@@ -38,8 +38,8 @@ The events the audit log listens to, all verified in the core:
 | What | How |
 |---|---|
 | Sign-in, sign-out | `yii\web\User::EVENT_AFTER_LOGIN / EVENT_AFTER_LOGOUT`, only from a component with a session: the REST API swaps in a user component with `enableSession = false` and calls `login()` for every request with a token or a password — the authentication of a request, not a sign-in |
-| Failed sign-ins | `Model::EVENT_AFTER_VALIDATE` of the login form `user\models\forms\Login`. Its `afterValidate()` returns early when an auth client accepts the credentials and calls `parent::afterValidate()`, which triggers the event, only after adding the error "User or Password incorrect" (verified in 1.19.0 and 1.19.6): the event is the failure. Recorded only when the name typed is an account, which becomes the subject; nothing typed is copied. The REST API validates the same form |
-| Impersonation | `humhub\modules\user\components\User::EVENT_BEFORE_SWITCH_IDENTITY`: no sign-in happens. While it lasts the actor is the administrator, and the details name the user |
+| Failed sign-ins | `Model::EVENT_AFTER_VALIDATE` of the login form `user\models\forms\Login`. Its `afterValidate()` returns early when an auth client accepts the credentials and calls `parent::afterValidate()`, which triggers the event, only after adding the error "User or Password incorrect" (verified in 1.19.0 and 1.19.6): the event is the failure. Recorded only when the name typed is an account, which becomes the subject; nothing typed is copied. The REST API validates the same form. A failed check is not yet a failed sign-in: the Calendar checks the credentials of a CalDAV client as a password first and as a token second (`calendar\helpers\dav\CalDavAuth::auth()`), so the failures wait for the end of the request (`yii\web\Response::EVENT_AFTER_SEND`, sent by the error handler too: a 401 is an exception) and are written only if it ends with nobody signed in. During the delay HumHub imposes after some failures (`nextLoginPossibleTime`, read at `EVENT_BEFORE_VALIDATE`) the attempts are refused unchecked: they are counted on the row of the failure that started it, `refused: n`, not written one by one. That failure is at most the longest delay of `failedLoginDelayTimes` before the end of the delay, so only a row that recent is used; without one (purged, or the delay followed checks that were no failure, like the first step of a calendar sync, which HumHub counts too) the first one gets a row of its own |
+| Impersonation | `humhub\modules\user\components\User::EVENT_BEFORE_SWITCH_IDENTITY`: no sign-in happens. While it lasts the actor is the administrator, and the details name the user. Signing out while impersonating ends it: `logout()` switches to nobody while the marker of the core is still there, so the end is recorded (`ended_by: sign-out`) and the sign-out has the administrator as actor |
 | Users | lifecycle events of the `User` ActiveRecord: created, updated (status, approval), deleted; `User::EVENT_BEFORE_SOFT_DELETE` for the soft deletion — `softDelete()` writes the status with `updateAttributes()`, which triggers no update event |
 | Who asked for a deletion | `Queue::EVENT_AFTER_PUSH` of a `SoftDeleteUser` / `DeleteUser` job: the deletion runs in the queue, without the administrator; the push, in the request of the administrator, is where the hand behind it is known (`deletion_requested`) |
 | Inside a job or not | `Queue::EVENT_BEFORE_EXEC / AFTER_EXEC / AFTER_ERROR`: a depth counter, because the instant driver runs nested jobs inside the request |
@@ -48,7 +48,7 @@ The events the audit log listens to, all verified in the core:
 | Groups of users | lifecycle events of `GroupUser` (added, removed, made manager) and `Group` (created, deleted). Membership of the group with `is_admin_group` is what makes a system administrator: its rows say `administrators: true` |
 | Permissions | lifecycle events of `GroupPermission`, `ContentContainerPermission` and `ContentContainerDefaultPermission`. `PermissionManager::setGroupState()` stores no row for the default state, so an insert comes from *default* and a delete goes back to it. The permissions of a user on their own profile are self-service, like the settings of their account |
 | Passwords | `Password::EVENT_AFTER_INSERT`: the core adds a row for every new password and never updates one. The first row of a user is part of its creation; nothing of the password is copied |
-| Settings | lifecycle events of `humhub\models\Setting` and `ContentContainerSetting` — both written with `save()` in `BaseSettingsManager` |
+| Settings | lifecycle events of `humhub\models\Setting` and `ContentContainerSetting` — both written with `save()` in `BaseSettingsManager`. The core stores no defaults, so a form saved for the first time stores values that were in effect anyway: an insert is "set for the first time", with its value, not "changed" — nothing can tell whether it differs from the default |
 | Modules enabled/disabled | `ModuleManager::EVENT_AFTER_MODULE_ENABLE / DISABLE` |
 | The log itself | the module records the download of the CSV and the switching off of the recording |
 
@@ -141,8 +141,9 @@ The mark is added **after the fact**, when the space is gone.
 `EVENT_BEFORE_DELETE`, so while they go nothing announces the deletion. The
 recorder remembers the ids of the removals of the request (or of the queue
 job: one frame per job, a worker runs many in one process) and, on the
-deletion of the space, updates those rows — the only change the module ever
-makes to a row, and it only adds. Consequences, stated honestly:
+deletion of the space, updates those rows — one of the two changes the
+module ever makes to a row (the other is the count of the sign-ins refused
+during a delay, `refused`), and both only add. Consequences, stated honestly:
 
 - a deletion that fails half way leaves its rows unmarked: true, since the
   space was not deleted;

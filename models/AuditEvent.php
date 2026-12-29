@@ -124,6 +124,7 @@ class AuditEvent extends ActiveRecord
             'created' => Yii::t('AuditLogModule.base', 'created'),
             'updated' => Yii::t('AuditLogModule.base', 'changed'),
             'changed' => Yii::t('AuditLogModule.base', 'changed'),
+            'stored' => Yii::t('AuditLogModule.base', 'set for the first time'),
             'approved' => Yii::t('AuditLogModule.base', 'approved'),
             'enabled' => Yii::t('AuditLogModule.base', 'enabled'),
             'disabled' => Yii::t('AuditLogModule.base', 'disabled'),

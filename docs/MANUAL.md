@@ -45,17 +45,30 @@ A few rows to read with care:
   are not recorded, or a client polling every minute would fill the log.
 - **Failed sign-ins**: recorded only when the name or email typed belongs
   to an account, which is shown as the subject, with no user as author.
-  Nothing typed is recorded, and no IP address. HumHub slows down the
-  attempts after some failures.
+  Nothing typed is recorded, and no IP address. A request that ends
+  signed in has no failure: the Calendar tries the credentials of a
+  CalDAV client as a password first and as a token second, and a phone
+  syncing with a token is no attack. After some failures HumHub refuses
+  the attempts for a while without checking them: those are counted on
+  the row of the failure before them (`refused: 3`), not one row each;
+  without such a row (the delay can also follow checks that were not
+  failed sign-ins, like the first step of a calendar sync) they get a row
+  of their own.
 - **"Remember me"**: a sign-in made by the cookie at the start of a new
   session, without the password, says `remembered: true`.
+
+- **Settings stored for the first time**: HumHub keeps no defaults in the
+  database. The first save of a form stores all its values, also the ones
+  nobody changed: they are shown as "set for the first time", with the
+  value, not as "changed".
 
 **Settings** — see below.
 
 ### While an administrator impersonates a user
 
 HumHub lets administrators use the platform as another user. The log records
-when this starts and ends, and what is done in between carries the name of
+when this starts and ends — also when it ends by signing out
+(`ended_by: sign-out`) — and what is done in between carries the name of
 the administrator, with the user in the details.
 
 ### What the log does not record, by design

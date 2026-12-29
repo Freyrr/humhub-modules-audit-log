@@ -58,6 +58,13 @@ return [
             'callback' => [Events::class, 'onLoginValidated'],
         ],
         [
+            // Before the check: whether HumHub will refuse it unchecked,
+            // during the delay that follows some failures.
+            'class' => Login::class,
+            'event' => \yii\base\Model::EVENT_BEFORE_VALIDATE,
+            'callback' => [Events::class, 'onLoginValidating'],
+        ],
+        [
             // An administrator impersonating a user: no sign-in happens, the
             // session changes identity.
             'class' => HumHubWebUser::class,

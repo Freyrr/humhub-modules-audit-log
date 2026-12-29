@@ -86,8 +86,15 @@ class Events
         });
     }
 
+    public static function onLoginValidating(Event $event): void
+    {
+        self::guard(function () use ($event) {
+            Audit::signInChecking($event->sender);
+        });
+    }
+
     /**
-     * Triggered by the login form only when the sign-in failed (see
+     * Triggered by the login form only when the check failed (see
      * config.php).
      */
     public static function onLoginValidated(Event $event): void
@@ -290,7 +297,7 @@ class Events
             // goes through the cron and the queue and must stay out of the
             // trail, or the trail drowns in noise (docs/DESIGN.md).
             if (Audit::isAdministrativeContext()) {
-                Audit::settingWritten($event->sender, (array)$event->changedAttributes);
+                Audit::settingWritten($event->sender, (array)$event->changedAttributes, $event->name === \yii\db\ActiveRecord::EVENT_AFTER_INSERT);
             }
         });
     }

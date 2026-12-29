@@ -89,8 +89,8 @@ class AuditTest extends AuditLogTestCase
         // written here is an administrative change...
         $this->becomeUser('Admin');
         Yii::$app->settings->set('name', 'Another name');
-        $this->assertCount(1, $this->rows('settings', 'changed'));
-        $this->assertSame('Another name', $this->rows('settings', 'changed')[0]->getDetailsArray()['value']);
+        $this->assertCount(1, $this->settingRows());
+        $this->assertSame('Another name', $this->settingRows()[0]->getDetailsArray()['value']);
 
         // ...while the same write inside a queue job is the bookkeeping of
         // a module, never recorded.
@@ -100,7 +100,7 @@ class AuditTest extends AuditLogTestCase
         } finally {
             Audit::setInJob(false);
         }
-        $this->assertCount(1, $this->rows('settings', 'changed'));
+        $this->assertCount(1, $this->settingRows());
     }
 
     public function testCachesOfTheCoreAreNotRecorded(): void
@@ -108,12 +108,12 @@ class AuditTest extends AuditLogTestCase
         $this->becomeUser('Admin');
         Yii::$app->settings->set('theme.var.HumHub.primary', '#123456');
         Yii::$app->getModule('user')->settings->set('group.adminGroupId', 1);
-        $this->assertCount(0, $this->rows('settings', 'changed'));
+        $this->assertCount(0, $this->settingRows());
 
         // Nobody signed in: no hand behind the write.
         Yii::$app->user->logout();
         Yii::$app->settings->set('name', 'Written by nobody');
-        $this->assertCount(0, $this->rows('settings', 'changed'));
+        $this->assertCount(0, $this->settingRows());
     }
 
     public function testTheCsvCannotCarryAFormula(): void
@@ -142,7 +142,7 @@ class AuditTest extends AuditLogTestCase
     {
         $this->becomeUser('Admin');
         Yii::$app->settings->set('mailerPassword', 'hunter2');
-        $row = $this->rows('settings', 'changed')[0] ?? null;
+        $row = $this->settingRows()[0] ?? null;
         $this->assertNotNull($row);
         $this->assertStringNotContainsString('hunter2', (string)$row->details);
     }
@@ -155,7 +155,7 @@ class AuditTest extends AuditLogTestCase
         Yii::$app->settings->set('mailerDsn', 'smtps://user:hunter2@smtp.example.com:465');
         Yii::$app->settings->set('oembedProviders', json_encode(['X' => ['endpoint' => 'https://example.com/?url=%url%&access_token=hunter3']]));
         Yii::$app->settings->set('webhookAddress', 'https://user:hunter4@example.com/');
-        $rows = $this->rows('settings', 'changed');
+        $rows = $this->settingRows();
         $this->assertGreaterThanOrEqual(3, count($rows));
         foreach ($rows as $row) {
             $this->assertStringNotContainsString('hunter', (string)$row->details);
@@ -195,7 +195,7 @@ class AuditTest extends AuditLogTestCase
     {
         $user = $this->becomeUser('User2');
         $user->getSettings()->set('markdownEditorMode', 'raw');
-        $this->assertCount(0, $this->rows('settings', 'changed'));
+        $this->assertCount(0, $this->settingRows());
     }
 
     public function testTheDeletionOfASpaceMarksWhatWentWithIt(): void
@@ -377,7 +377,7 @@ class AuditTest extends AuditLogTestCase
         // Deleted at every module enabled, written back by the next page.
         Yii::$app->settings->setSerialized('themeParents', ['/a/theme']);
         Yii::$app->settings->delete('themeParents');
-        $this->assertCount(0, $this->rows('settings', 'changed'));
+        $this->assertCount(0, $this->settingRows());
         $this->assertCount(0, $this->rows('settings', 'deleted'));
     }
 

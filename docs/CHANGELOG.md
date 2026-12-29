@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.0.4 (December 30, 2026)
+
+Answers the review of 1.0.3 on the Marketplace. The update from 1.0.3
+changes nothing in the database.
+
+- Fixed: a successful calendar sync was recorded as "sign-in failed". The
+  Calendar checks the credentials of a CalDAV client as an account
+  password first and as a token second; the failures of a request are now
+  written at its end, and only if it ends with nobody signed in.
+- The attempts HumHub refuses during its sign-in delay are counted on the
+  row of the failure before them (`refused: n`), not written one by one:
+  the log stays readable during an attack.
+- A setting stored for the first time is "set for the first time", no
+  longer "changed": the first save of Settings > General stored defaults
+  that had never been stored and showed them as changes.
+- Fixed: signing out while impersonating a user left the impersonation
+  without an end. Its end is recorded (`ended_by: sign-out`), and the
+  sign-out has the administrator as actor.
+
 ## 1.0.3 (December 26, 2026)
 
 - New: failed sign-ins on existing accounts are recorded, with the account

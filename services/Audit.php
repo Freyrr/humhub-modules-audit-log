@@ -144,6 +144,29 @@ class Audit
     private static array $removals = [];
 
     /**
+     * The failed sign-ins of this request, written at its end (see
+     * signInFailed()), in order: [user id, the end of the delay of HumHub
+     * when the attempt was refused unchecked during it, else null].
+     *
+     * @var array<int, array{0: int, 1: int|null}>
+     */
+    private static array $failedSignIns = [];
+
+    /**
+     * The login forms that HumHub will refuse unchecked, with the end of the
+     * delay: a WeakMap, so that a form gone takes its entry with it (the id
+     * of an object is reused by PHP once the object is freed).
+     */
+    private static ?\WeakMap $refusedByDelay = null;
+
+    /**
+     * The administrator who was impersonating the user who signs out: the
+     * hand behind the sign-out (identitySwitched() sets it, signedInOrOut()
+     * uses it).
+     */
+    private static ?User $signOutBy = null;
+
+    /**
      * Writes one row. Every entry point of the module ends here.
      *
      * While an administrator impersonates a user, the hand is the one of the
@@ -306,8 +329,24 @@ class Audit
     public static function identitySwitched($webUser, $to): void
     {
         $from = $webUser->getIdentity(false);
+        if ($from instanceof User && $to === null && Yii::$app->has('session')) {
+            // A sign-out. yii\web\User::logout() switches to nobody before
+            // the core removes the marker of the impersonation
+            // (humhub\modules\user\components\User::afterLogout()): signing out
+            // while impersonating ends the impersonation here, and it must
+            // be said, by the administrator, or the log would show it
+            // never ended and a sign-out by nobody.
+            $by = $webUser->getImpersonation()->isActive() ? $webUser->getImpersonation()->getImpersonator() : null;
+            if ($by instanceof User && (int)$by->id !== (int)$from->id) {
+                Yii::$app->session->remove(self::SESSION_IMPERSONATOR);
+                self::record('user', 'impersonation_ended', $from, ['ended_by' => 'sign-out'], $by);
+                self::$signOutBy = $by;
+            }
+
+            return;
+        }
         if (!$from instanceof User || !$to instanceof User || (int)$from->id === (int)$to->id || !Yii::$app->has('session')) {
-            // A sign-in and a sign-out pass here too, from and to nobody.
+            // A sign-in passes here too, from nobody.
             return;
         }
         $session = Yii::$app->session;
@@ -496,9 +535,11 @@ class Audit
     }
 
     /**
-     * Adds details.cascade to rows already written. The only change the
-     * module ever makes to a row: it adds a fact, it takes none away. An
-     * error leaves the rows as they were, true but not marked.
+     * Adds details.cascade to rows already written. One of the two changes
+     * the module ever makes to a row (the other is the count of the
+     * sign-ins refused during a delay, countRefusal()): it adds a fact, it
+     * takes none away. An error leaves the rows as they were, true but not
+     * marked.
      *
      * @param int[] $ids
      */
@@ -531,7 +572,7 @@ class Audit
      * - the value is copied only when it is not a secret, truncated; the
      *   old value never (it would double the exposure for no benefit).
      */
-    public static function settingWritten($setting, array $changed): void
+    public static function settingWritten($setting, array $changed, bool $inserted = false): void
     {
         if (!self::isAuditedSetting($setting)) {
             return;
@@ -548,7 +589,12 @@ class Audit
         if (self::isActiveThemeWrittenAgain($setting)) {
             return;
         }
-        self::record('settings', 'changed', self::settingSubject($setting), [
+        // The core stores no default: a setting is written the first time a
+        // form that holds it is saved, with the value that was in effect
+        // anyway or a new one — nothing can tell which (BaseSettingsManager
+        // has no registry of the defaults). So the row says what is known:
+        // stored for the first time, with its value, not "changed".
+        self::record('settings', $inserted ? 'stored' : 'changed', self::settingSubject($setting), [
             'value' => self::settingValue((string)$setting->name, $setting->value),
         ]);
     }
@@ -601,34 +647,178 @@ class Audit
         // "Remember me": the cookie signs the member in again at the start
         // of a new session, without a password. True, but not the same fact
         // as typing the password, and the reader must be able to tell.
-        self::record('auth', $action, $identity, $cookieBased ? ['remembered' => true] : []);
+        $by = null;
+        if ($action === 'logout' && self::$signOutBy !== null) {
+            $by = self::$signOutBy;
+            self::$signOutBy = null;
+        }
+        self::record('auth', $action, $identity, $cookieBased ? ['remembered' => true] : [], $by);
     }
 
     /**
-     * A failed sign-in, recorded only for an account that exists: the row
-     * names the account somebody tried to enter, as its subject. What was
-     * typed is never recorded — not the password, and not the name either
-     * when it matches no account: people type their password in the name
-     * field. Nobody is signed in, so the row has no actor; the IP address
-     * is not recorded, as everywhere in the module.
+     * Before the login form checks the credentials: whether HumHub will
+     * refuse them unchecked, because the account is in the delay that
+     * follows some failures. Login::afterValidate() asks the auth client
+     * isDelayedLoginAction(), which is nextLoginPossibleTime in the future
+     * (BaseFormClient::getDelayedLoginTime()); the same question is asked
+     * here, before the attempt can move it.
+     */
+    public static function signInChecking($login): void
+    {
+        if (!$login instanceof \humhub\modules\user\models\forms\Login) {
+            return;
+        }
+        $user = self::accountOf((string)$login->username);
+        $until = $user === null ? 0 : (int)$user->getSettings()->get('nextLoginPossibleTime');
+        if ($until > time()) {
+            self::$refusedByDelay ??= new \WeakMap();
+            self::$refusedByDelay[$login] = $until;
+        }
+    }
+
+    /**
+     * A failed check of a login form, recorded only for an account that
+     * exists: the row names the account somebody tried to enter, as its
+     * subject. What was typed is never recorded — not the password, and not
+     * the name either when it matches no account: people type their
+     * password in the name field. Nobody is signed in, so the row has no
+     * actor; the IP address is not recorded, as everywhere in the module.
      *
-     * HumHub slows the attempts down after some failures
-     * (user module failedLoginDelayTimes), which also bounds how fast an
-     * attack can fill the log.
+     * A failed check is not yet a failed sign-in: the Calendar checks the
+     * credentials of a CalDAV client as a password first and as a token
+     * second (calendar\helpers\dav\CalDavAuth::auth()), and a phone that
+     * syncs with a token would fail the first step every few minutes. So
+     * the failures wait for the end of the request and are written only if
+     * it ends with nobody signed in (flushFailedSignIns()). A request that
+     * ends signed in drops them: also a signed-in user who fails a check of
+     * a login form in the same request — HumHub has none.
+     *
+     * The attempts HumHub refuses during its delay are not each a row: they
+     * are counted on the row of the failure before them (details.refused).
+     * HumHub counts the failed checks of the Calendar too, so a phone that
+     * syncs can put an account in the delay with no failure written: then
+     * the first refused attempt gets a row of its own, refused: 1.
      */
     public static function signInFailed($login): void
     {
         if (!$login instanceof \humhub\modules\user\models\forms\Login) {
             return;
         }
-        $name = trim((string)$login->username);
-        if ($name === '') {
+        $until = self::$refusedByDelay[$login] ?? null;
+        unset(self::$refusedByDelay[$login]);
+        $user = self::accountOf((string)$login->username);
+        if ($user === null) {
             return;
         }
-        $user = User::find()->where(['or', ['username' => $name], ['email' => $name]])->one();
-        if ($user instanceof User) {
-            self::record('auth', 'login_failed', $user);
+        if (Yii::$app !== null) {
+            // Detached first, so that it is attached once, and attached
+            // again if the application that had it is gone with what it
+            // left pending (a test, a process that serves many requests).
+            self::onRequestEnd(false);
+            self::onRequestEnd(true);
         }
+        self::$failedSignIns[] = [(int)$user->id, $until];
+    }
+
+    /**
+     * Writes the failed sign-ins of the request, unless it ends with a user
+     * signed in: then a later step accepted the credentials, and nothing
+     * failed. Called at the end of the request (onRequestEnd(), attached
+     * only when there is something to write).
+     */
+    public static function flushFailedSignIns(): void
+    {
+        $pending = self::$failedSignIns;
+        self::$failedSignIns = [];
+        if (Yii::$app !== null) {
+            self::onRequestEnd(false);
+        }
+        try {
+            if (Yii::$app !== null && Yii::$app->has('user') && Yii::$app->user instanceof \yii\web\User
+                && Yii::$app->user->getIdentity(false) !== null) {
+                return;
+            }
+            foreach ($pending as [$userId, $until]) {
+                $user = User::findOne(['id' => $userId]);
+                if ($user === null) {
+                    continue;
+                }
+                if ($until !== null && self::countRefusal($userId, $until)) {
+                    continue;
+                }
+                self::record('auth', 'login_failed', $user, $until !== null ? ['refused' => 1] : []);
+            }
+        } catch (Throwable $e) {
+            Yii::error('Audit of the failed sign-ins failed: ' . $e->getMessage(), 'audit-log');
+        }
+    }
+
+    /**
+     * Adds an attempt refused during the delay to the failed sign-in that
+     * started it — the second and last change the module makes to a row
+     * (the first is the mark of the cascades): it adds a fact, it takes
+     * none away.
+     *
+     * The failure that started the delay is at most the longest delay of
+     * the user module (failedLoginDelayTimes) before its end: only a row
+     * that recent is that failure. An older one is another series — the
+     * delay can follow checks that wrote no row, like the first step of a
+     * calendar sync — and must not grow a count under an old time. False
+     * when there is no such row: then the attempt gets a row of its own.
+     */
+    private static function countRefusal(int $userId, int $until): bool
+    {
+        if (!self::isEnabled()) {
+            return true;
+        }
+        $delays = (array)(Yii::$app->getModule('user')->failedLoginDelayTimes ?? []);
+        $since = $until - (int)($delays === [] ? 0 : max($delays)) - 5;
+        $id = AuditEvent::find()->select('id')
+            ->where(['category' => 'auth', 'action' => 'login_failed', 'subject_type' => 'user', 'subject_id' => (string)$userId])
+            ->andWhere(['>=', 'created_at', date('Y-m-d H:i:s', $since)])
+            ->orderBy(['id' => SORT_DESC])->limit(1)->scalar();
+        if ($id === false || $id === null) {
+            return false;
+        }
+        AuditEvent::updateAll(
+            ['details' => new Expression("JSON_SET(COALESCE(details, '{}'), '$.refused', COALESCE(JSON_EXTRACT(details, '$.refused'), 0) + 1)")],
+            ['id' => $id],
+        );
+
+        return true;
+    }
+
+    /**
+     * Attaches the writing of the failed sign-ins to the end of the request,
+     * or detaches it. On the web, to the sending of the response: it is sent
+     * by the error handler too (yii\web\ErrorHandler::renderException()),
+     * and the 401 of a CalDAV client with a wrong password is an exception —
+     * Application::EVENT_AFTER_REQUEST is never triggered for it, and the
+     * failure would be lost. Elsewhere, to the end of the request.
+     */
+    private static function onRequestEnd(bool $attach): void
+    {
+        $response = Yii::$app->has('response', true) || Yii::$app instanceof \yii\web\Application ? Yii::$app->getResponse() : null;
+        [$sender, $name] = $response instanceof \yii\web\Response
+            ? [$response, \yii\web\Response::EVENT_AFTER_SEND]
+            : [Yii::$app, \yii\base\Application::EVENT_AFTER_REQUEST];
+        if ($attach) {
+            $sender->on($name, [self::class, 'flushFailedSignIns']);
+        } else {
+            $sender->off($name, [self::class, 'flushFailedSignIns']);
+        }
+    }
+
+    /** The account a login form names, by username or email; null for none. */
+    private static function accountOf(string $name): ?User
+    {
+        $name = trim($name);
+        if ($name === '') {
+            return null;
+        }
+        $user = User::find()->where(['or', ['username' => $name], ['email' => $name]])->one();
+
+        return $user instanceof User ? $user : null;
     }
 
     /**

@@ -35,6 +35,15 @@ abstract class AuditLogTestCase extends HumHubDbTestCase
         return $module;
     }
 
+    /**
+     * The rows of the settings written, newest first: changed, or stored
+     * for the first time (1.0.4) — a test that does not care which.
+     */
+    protected function settingRows(): array
+    {
+        return AuditEvent::find()->where(['category' => 'settings', 'action' => ['changed', 'stored']])->orderBy(['id' => SORT_DESC])->all();
+    }
+
     /** The rows of an action, newest first. */
     protected function rows(string $category, string $action): array
     {

@@ -75,6 +75,7 @@ return [
     'restored' => 'wiederhergestellt',
     'role changed' => 'Rolle geändert',
     'setting' => 'Einstellung',
+    'set for the first time' => 'erstmals gesetzt',
     'sign-in failed' => 'Anmeldung fehlgeschlagen',
     'signed in' => 'hat sich angemeldet',
     'signed out' => 'hat sich abgemeldet',

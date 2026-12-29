@@ -111,6 +111,11 @@ class CoreContractTest extends AuditLogTestCase
         // The failed sign-ins: the event of afterValidate() is the failure
         // (SignInTest checks that a success does not trigger it).
         \humhub\modules\user\models\forms\Login::class => ['methods' => ['afterValidate'], 'properties' => ['username']],
+        // The delay after failed sign-ins (SignInTest): the setting
+        // nextLoginPossibleTime it reads, the longest delay it groups by.
+        \humhub\modules\user\authclient\BaseFormClient::class => ['methods' => ['isDelayedLoginAction', 'getDelayedLoginTime', 'delayLoginAfterFailedAttempt']],
+        \humhub\modules\user\Module::class => ['properties' => ['failedLoginDelayTimes']],
+        \yii\web\Response::class => ['methods' => ['send']],
         ModuleManager::class => ['constants' => ['EVENT_AFTER_MODULE_ENABLE', 'EVENT_AFTER_MODULE_DISABLE']],
         ModuleEvent::class => ['properties' => ['moduleId', 'module']],
         CronController::class => ['constants' => ['EVENT_ON_DAILY_RUN']],

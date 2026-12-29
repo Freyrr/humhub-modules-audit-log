@@ -35,18 +35,59 @@ class ReviewTest extends AuditLogTestCase
         $this->becomeUser('Admin');
         Yii::$app->settings->set('name', 'A name');
         Yii::$app->settings->set('timeZone', 'Europe/Rome');
-        $this->assertCount(2, $this->rows('settings', 'changed'));
+        $this->assertCount(2, $this->settingRows());
 
         // The second save of the same form.
         Yii::$app->settings->set('name', 'A name');
         Yii::$app->settings->set('timeZone', 'Europe/Rome');
-        $this->assertCount(2, $this->rows('settings', 'changed'));
+        $this->assertCount(2, $this->settingRows());
 
         // The same for the settings of a space.
         $space = Space::findOne(['id' => 1]);
         $space->getSettings()->set('indexUrl', '/a/page');
         $space->getSettings()->set('indexUrl', '/a/page');
-        $this->assertCount(3, $this->rows('settings', 'changed'));
+        $this->assertCount(3, $this->settingRows());
+    }
+
+    /**
+     * A setting never stored before has no old value to compare: the core
+     * keeps no defaults. Its first storage says so (review of 1.0.3).
+     */
+    public function testTheFirstStorageOfASettingIsNoChange(): void
+    {
+        $this->becomeUser('Admin');
+        Yii::$app->settings->delete('maintenanceMode');
+        AuditEvent::deleteAll();
+        Yii::$app->settings->set('maintenanceMode', 0);
+        $this->assertCount(1, $this->rows('settings', 'stored'));
+        $this->assertCount(0, $this->rows('settings', 'changed'));
+        Yii::$app->settings->set('maintenanceMode', 1);
+        $this->assertCount(1, $this->rows('settings', 'changed'));
+        Yii::$app->settings->set('maintenanceMode', 0);
+        $label = (new AuditEvent(['category' => 'settings', 'action' => 'stored']))->actionLabel();
+        $this->assertSame('set for the first time', $label);
+    }
+
+    /**
+     * Signing out while impersonating ends the impersonation, by the
+     * administrator (review of 1.0.3).
+     */
+    public function testSigningOutWhileImpersonatingEndsIt(): void
+    {
+        $admin = $this->becomeUser('Admin');
+        $user = User::findOne(['username' => 'User2']);
+        $this->assertTrue(Yii::$app->user->impersonation->start($user));
+        Yii::$app->user->logout(false);
+
+        $end = $this->rows('user', 'impersonation_ended')[0] ?? null;
+        $this->assertNotNull($end);
+        $this->assertSame((int)$admin->id, (int)$end->actor_user_id);
+        $this->assertSame((string)$user->id, $end->subject_id);
+        $this->assertSame('sign-out', $end->getDetailsArray()['ended_by']);
+        $out = $this->rows('auth', 'logout')[0] ?? null;
+        $this->assertNotNull($out);
+        $this->assertSame((int)$admin->id, (int)$out->actor_user_id);
+        $this->assertSame((string)$user->id, $out->subject_id);
     }
 
     /**
@@ -59,10 +100,10 @@ class ReviewTest extends AuditLogTestCase
         $this->becomeUser('Admin');
         Yii::$app->settings->delete('theme');
         \humhub\modules\admin\libs\CacheHelper::flushCache();
-        $this->assertCount(0, $this->rows('settings', 'changed'));
+        $this->assertCount(0, $this->settingRows());
 
         Yii::$app->settings->set('theme', '/another/theme');
-        $this->assertCount(1, $this->rows('settings', 'changed'));
+        $this->assertCount(1, $this->settingRows());
     }
 
     /**
