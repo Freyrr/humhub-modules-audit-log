@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.5 (December 30, 2026)
+
+- A sign-out names the user who signed out under "Who", like the
+  sign-in: the Actor filter finds both. It showed "no user" because the
+  row is written after HumHub has signed the user out. The sign-outs
+  recorded before stay as they were. The update changes nothing in the
+  database.
+- Fixed: on MySQL the count of the sign-ins refused during the delay was
+  stored as `1.0`, `2.0`; it is an integer now, as on MariaDB.
+
 ## 1.0.4 (December 30, 2026)
 
 Answers the review of 1.0.3 on the Marketplace. The update from 1.0.3

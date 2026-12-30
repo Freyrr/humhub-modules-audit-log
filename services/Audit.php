@@ -648,8 +648,14 @@ class Audit
         // of a new session, without a password. True, but not the same fact
         // as typing the password, and the reader must be able to tell.
         $by = null;
-        if ($action === 'logout' && self::$signOutBy !== null) {
-            $by = self::$signOutBy;
+        if ($action === 'logout') {
+            // The row is written after the identity is gone
+            // (yii\web\User::logout() switches to nobody, then triggers
+            // EVENT_AFTER_LOGOUT): the hand is the user who signed out — or,
+            // while impersonating, the administrator (identitySwitched()).
+            // Without it the Actor filter would find the sign-ins of a
+            // member and none of the sign-outs.
+            $by = self::$signOutBy ?? ($identity instanceof User ? $identity : null);
             self::$signOutBy = null;
         }
         self::record('auth', $action, $identity, $cookieBased ? ['remembered' => true] : [], $by);
@@ -780,8 +786,10 @@ class Audit
         if ($id === false || $id === null) {
             return false;
         }
+        // CAST: MySQL 8 adds 1 to a JSON number as a double, and would
+        // store "refused": 1.0, 2.0; MariaDB keeps the integer.
         AuditEvent::updateAll(
-            ['details' => new Expression("JSON_SET(COALESCE(details, '{}'), '$.refused', COALESCE(JSON_EXTRACT(details, '$.refused'), 0) + 1)")],
+            ['details' => new Expression("JSON_SET(COALESCE(details, '{}'), '$.refused', CAST(COALESCE(JSON_EXTRACT(details, '$.refused'), 0) + 1 AS UNSIGNED))")],
             ['id' => $id],
         );
 

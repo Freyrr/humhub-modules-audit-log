@@ -23,6 +23,23 @@ use yii\web\UserEvent;
  */
 class SignInTest extends AuditLogTestCase
 {
+    /**
+     * Every test starts with no failure pending and no delay of HumHub on
+     * the accounts: the counter and the delay are settings of the user,
+     * kept from one test to the next, and an attempt refused by a delay
+     * left by another test would be counted differently.
+     */
+    protected function _before()
+    {
+        parent::_before();
+        Audit::flushFailedSignIns();
+        foreach (User::find()->all() as $user) {
+            $user->getSettings()->delete('nextLoginPossibleTime');
+            $user->getSettings()->delete('failedLoginAttemptsCount');
+        }
+        AuditEvent::deleteAll();
+    }
+
     private const PASSWORD = 'Kn0wn-Passw0rd!';
 
     public function testAFailedSignInNamesTheAccountAndNothingTyped(): void
@@ -92,18 +109,27 @@ class SignInTest extends AuditLogTestCase
     public function testTheAttemptsRefusedDuringTheDelayAreCounted(): void
     {
         $user = User::findOne(['username' => 'User2']);
+        // A delay of ten minutes, not seconds: on a slow machine the
+        // attempts below take longer than the delay of HumHub, and an
+        // attempt after its end is rightly checked again.
+        $userModule = Yii::$app->getModule('user');
+        $delays = $userModule->failedLoginDelayTimes;
+        $userModule->failedLoginDelayTimes = [2 => 600];
         (new Login(['username' => 'User2', 'password' => 'wrong']))->validate();
         Audit::flushFailedSignIns();
-        // As HumHub does after the failure: the delay ends a few seconds on.
-        $user->getSettings()->set('nextLoginPossibleTime', time() + 10);
+        // As HumHub does after the failure.
+        $user->getSettings()->set('nextLoginPossibleTime', time() + 600);
 
         foreach ([1, 2] as $refused) {
             (new Login(['username' => 'User2', 'password' => 'wrong']))->validate();
             Audit::flushFailedSignIns();
             $rows = $this->rows('auth', 'login_failed');
             $this->assertCount(1, $rows);
+            // An integer on both engines, never 1.0.
+            $this->assertMatchesRegularExpression('/"refused":\s*' . $refused . '[,}]/', (string)$rows[0]->details);
             $this->assertSame($refused, (int)$rows[0]->getDetailsArray()['refused']);
         }
+        $userModule->failedLoginDelayTimes = $delays;
         $user->getSettings()->delete('nextLoginPossibleTime');
         $user->getSettings()->delete('failedLoginAttemptsCount');
     }

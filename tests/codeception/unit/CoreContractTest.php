@@ -178,6 +178,12 @@ class CoreContractTest extends AuditLogTestCase
 
         Yii::$app->user->logout();
         $this->assertCount(1, $this->rows('auth', 'logout'));
+        // The one who signed out is the actor (review of 1.0.4), though the
+        // identity is gone when the row is written.
+        $out = $this->rows('auth', 'logout')[0];
+        $this->assertSame((int)$user->id, (int)$out->actor_user_id);
+        $this->assertStringContainsString('User2', $out->actor_label);
+        $this->assertSame((string)$user->id, $out->subject_id);
     }
 
     public function testAUserCreatedAndDeletedForGoodIsRecorded(): void
